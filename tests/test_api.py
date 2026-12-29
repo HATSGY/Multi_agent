@@ -1,0 +1,62 @@
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app.api import main
+from app.db.models import Base
+from app.db.session import get_db
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("JWT_SECRET", "x" * 40)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    engine = create_engine(f"sqlite:///{tmp_path}/t.db")
+    Base.metadata.create_all(engine)
+    session = sessionmaker(engine, expire_on_commit=False)
+
+    def db():
+        with session() as s:
+            yield s
+
+    main.app.dependency_overrides[get_db] = db
+    main.attempts.clear()
+    yield TestClient(main.app)
+    main.app.dependency_overrides.clear()
+
+
+def signin(client, name):
+    body = {"username": name, "password": "password123"}
+    client.post("/auth/register", json=body)
+    token = client.post("/auth/login", data=body).json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+def upload(client, auth, name="sample.csv"):
+    with open("data/sample.csv", "rb") as f:
+        return client.post("/datasets", files={"file": (name, f)}, headers=auth)
+
+
+def test_full_flow_and_ownership(client):
+    alice, bob = signin(client, "alice"), signin(client, "bob")
+    data = upload(client, alice).json()
+    run = client.post(f"/datasets/{data['id']}/runs", json={}, headers=alice).json()
+    assert run["status"] == "done", run["error"]
+    assert len(run["steps"]) == 7 and run["result"]["report"]
+    assert client.get(f"/runs/{run['id']}", headers=bob).status_code == 404
+    assert client.post(f"/datasets/{data['id']}/runs", json={},
+                       headers=bob).status_code == 404
+    assert client.get("/runs", headers=bob).json() == []
+
+
+def test_auth_and_upload_limits(client, monkeypatch):
+    assert client.get("/runs").status_code == 401
+    auth = signin(client, "carol")
+    assert upload(client, auth, "a.exe").status_code == 415
+    monkeypatch.setattr("app.core.config.MAX_UPLOAD_BYTES", 10)
+    assert upload(client, auth).status_code == 413
+    codes = [client.post("/auth/login", data={"username": "carol", "password": "bad"})
+             .status_code for _ in range(12)]
+    assert codes[-1] == 429

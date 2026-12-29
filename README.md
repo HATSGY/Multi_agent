@@ -101,3 +101,15 @@ Measured before the LLM reviewer was added.
 
 1. Evidence extraction for research sources
 2. Verified Docker deployment and hosted demo
+
+## REST API
+
+Set `DATABASE_URL` and `JWT_SECRET` in `.env` (see `.env.example`), then:
+
+```bash
+python -m alembic upgrade head
+python -m uvicorn app.api.main:app --reload
+```
+
+Interactive docs: http://127.0.0.1:8000/docs. For local development only: registration is
+open, the login limit is per process, and runs execute inside the request.

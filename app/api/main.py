@@ -1,0 +1,152 @@
+"""REST API over the agent workflow."""
+import io
+import json
+import logging
+import time
+from collections import defaultdict
+
+from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile
+from fastapi.security import OAuth2PasswordRequestForm
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+
+from app.adapter import day_first, guess, read_file
+from app.analysis import DataError
+from app.api.security import current_user, hash_password, make_token, verify
+from app.core import config
+from app.db.models import AgentStep, Dataset, Run, User
+from app.db.session import get_db
+from app.graph import build
+
+log = logging.getLogger("api")
+app = FastAPI(title="Multi-Agent BI API")
+attempts: dict[str, list[float]] = defaultdict(list)  # per process only
+
+
+class NewUser(BaseModel):
+    username: str = Field(min_length=3, max_length=50)
+    password: str = Field(min_length=8, max_length=128)
+
+
+class NewRun(BaseModel):
+    question: str = Field("Why did sales change?", min_length=1, max_length=500)
+    mapping: dict[str, str | None] | None = None
+
+
+def limit(request: Request):
+    """At most 10 sign-in or sign-up calls a minute from one address."""
+    key, cutoff = request.client.host, time.time() - 60
+    attempts[key] = [t for t in attempts[key] if t > cutoff]
+    if len(attempts[key]) >= 10:
+        raise HTTPException(429, "Too many attempts; wait a minute")
+    attempts[key].append(time.time())
+
+
+@app.get("/health")
+def health(db=Depends(get_db)):
+    db.execute(select(1))
+    return {"status": "ok"}
+
+
+@app.post("/auth/register", status_code=201, dependencies=[Depends(limit)])
+def register(body: NewUser, db=Depends(get_db)):
+    user = User(username=body.username, password_hash=hash_password(body.password))
+    db.add(user)
+    try:
+        db.commit()
+    except IntegrityError:
+        raise HTTPException(409, "Username already taken") from None
+    return {"id": user.id}
+
+
+@app.post("/auth/login", dependencies=[Depends(limit)])
+def login(form: OAuth2PasswordRequestForm = Depends(), db=Depends(get_db)):
+    user = db.scalar(select(User).where(User.username == form.username))
+    if not user or not verify(form.password, user.password_hash):
+        raise HTTPException(401, "Wrong username or password")
+    return {"access_token": make_token(user.id), "token_type": "bearer"}
+
+
+@app.post("/datasets", status_code=201)
+def upload(file: UploadFile, user=Depends(current_user), db=Depends(get_db)):
+    name = (file.filename or "")[-200:]
+    if not name.lower().endswith((".csv", ".xlsx")):
+        raise HTTPException(415, "Upload a .csv or .xlsx file")
+    content = file.file.read(config.MAX_UPLOAD_BYTES + 1)
+    if len(content) > config.MAX_UPLOAD_BYTES:
+        raise HTTPException(413, "File is too large")
+    table = parse(name, content)
+    data = Dataset(user_id=user.id, filename=name, content=content)
+    db.add(data)
+    db.commit()
+    return {"id": data.id, "rows": len(table), "columns": [str(c) for c in table.columns],
+            "mapping": guess(table.columns),
+            "preview": json.loads(table.head(5).to_json(orient="records", date_format="iso"))}
+
+
+def parse(name: str, content: bytes):
+    buffer = io.BytesIO(content)
+    buffer.name = name
+    try:
+        return read_file(buffer)
+    except DataError as e:
+        raise HTTPException(422, str(e)) from None
+    except Exception:
+        raise HTTPException(422, "Could not read the file") from None
+
+
+@app.post("/datasets/{dataset_id}/runs", status_code=201)
+def start_run(dataset_id: int, body: NewRun, user=Depends(current_user), db=Depends(get_db)):
+    data = db.get(Dataset, dataset_id)
+    if not data or data.user_id != user.id:
+        raise HTTPException(404, "Dataset not found")
+    raw = parse(data.filename, data.content)
+    mapping = body.mapping or guess(raw.columns)
+    run = Run(user_id=user.id, dataset_id=data.id, question=body.question)
+    db.add(run)
+    db.commit()
+    try:
+        dayfirst = day_first(raw[mapping["date"]]) if mapping.get("date") in raw else True
+        out = build().invoke({"question": body.question, "raw": raw, "mapping": mapping,
+                              "dayfirst": dayfirst})
+        result = {
+            "report": out["report"], "facts": out["facts"], "analytics": out["analytics"],
+            "anomalies": [a.model_dump() for a in out.get("anomalies", [])],
+            "approved": out["approved"], "review": out["review"], "mode": out["mode"]}
+        run.result = json.loads(json.dumps(
+            result, default=lambda o: o.item() if hasattr(o, "item") else str(o)))
+        run.tokens, run.status = out.get("tokens", 0), "done"
+        run.steps = [AgentStep(**step) for step in out["trace"]]
+    except DataError as e:
+        run.status, run.error = "failed", str(e)[:500]
+    except Exception as e:
+        log.exception("Run %s failed", run.id)
+        run.status, run.error = "failed", type(e).__name__
+    db.commit()
+    return show(run)
+
+
+def show(run: Run, full: bool = True) -> dict:
+    out = {"id": run.id, "dataset_id": run.dataset_id, "question": run.question,
+           "status": run.status, "error": run.error, "tokens": run.tokens,
+           "created_at": run.created_at}
+    if full:
+        out["result"] = run.result
+        out["steps"] = [{"agent": s.agent, "status": s.status, "seconds": s.seconds,
+                         "error": s.error} for s in run.steps]
+    return out
+
+
+@app.get("/runs")
+def list_runs(user=Depends(current_user), db=Depends(get_db)):
+    query = select(Run).where(Run.user_id == user.id).order_by(Run.id.desc()).limit(50)
+    return [show(r, full=False) for r in db.scalars(query)]
+
+
+@app.get("/runs/{run_id}")
+def get_run(run_id: int, user=Depends(current_user), db=Depends(get_db)):
+    run = db.get(Run, run_id)
+    if not run or run.user_id != user.id:
+        raise HTTPException(404, "Run not found")
+    return show(run)
