@@ -10,6 +10,7 @@ from app.analysis import analyse
 from app.llm import Recommendation, Strategy, gemini_strategy
 from app.llm_reviewer import llm_review
 from app.manager import focus_facts
+from app.research import research_section
 
 MAX_ATTEMPTS = 3
 log = logging.getLogger("ops")
@@ -111,7 +112,8 @@ def writer(s: State):
         lines += ["## Recommendations", ""]
         for r in s["strategy"].recommendations:
             lines += [f"- **{fill(r.action).rstrip('.')}.** {fill(r.reason)} (Evidence: {', '.join(r.evidence)})"]
-    lines += ["", "## Limits", "", "- External market research was not performed."]
+    lines += research_section(facts)
+    lines += ["", "## Limits", ""]
     lines += [f"- Review: {s['review']}."]
     lines += [f"- {n}" for n in s.get("notes", [])]
     lines += [f"- Strategy source: {s['mode']}; attempts: {s['attempts']}."]

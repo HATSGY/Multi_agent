@@ -24,6 +24,7 @@ do not put an ID after a name. Do not say "declined by" before a negative ID.
 Never say one factor explains everything if another offsets it.
 Do not suggest causes such as competition or supply without saying what
 data would be needed to check them.
+Write "changed by" before an ID, never "decreased by". Do not write "represented by".
 Question: {question}
 Facts: {facts}
 Reviewer feedback: {feedback}"""
