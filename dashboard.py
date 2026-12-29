@@ -1,15 +1,15 @@
 import hmac
 import logging
 import os
-from dotenv import load_dotenv
-
-load_dotenv()
 
 import pandas as pd
 import streamlit as st
+from dotenv import load_dotenv
 
 from app.analysis import OPTIONAL, REQUIRED, DataError, prepare
 from app.graph import build
+
+load_dotenv()
 
 st.set_page_config(page_title="Ops Crew", layout="wide")
 st.title("Ops Crew: why did sales change?")
