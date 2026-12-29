@@ -68,7 +68,12 @@ def price_volume_correlation(df: pd.DataFrame) -> list[str]:
 
 def analyse_history(df: pd.DataFrame) -> dict:
     monthly = monthly_revenue(df)
-    return {"trend": trend(monthly), "seasonality": seasonality(monthly),
+    totals = df.groupby(df["date"].dt.to_period("M"))[
+        [c for c in ("revenue", "cost") if c in df]].sum()
+    series = [{"month": str(m), "revenue": float(r["revenue"]),
+               **({"profit": float(r["revenue"] - r["cost"])} if "cost" in totals else {})}
+              for m, r in totals.iterrows()]
+    return {"monthly": series, "trend": trend(monthly), "seasonality": seasonality(monthly),
             "forecast": forecast(monthly),
             "regions": performance(df, "region"), "products": performance(df, "product"),
             "correlations": price_volume_correlation(df)}

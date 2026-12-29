@@ -1,0 +1,41 @@
+export type Fields = Record<string, string | null>;
+export type Dataset = { id: number; rows: number; columns: string[]; mapping: Fields;
+  preview: Record<string, unknown>[] };
+export type RunSummary = { id: number; question: string; status: string; error: string;
+  tokens: number; created_at: string };
+export type Run = RunSummary & {
+  steps: { agent: string; status: string; seconds: number; error: string }[];
+  result: null | {
+    report: string; approved: boolean; review: string; mode: string;
+    facts: Record<string, { label: string; value: string }>;
+    anomalies: { segment: string; severity: string; reason: string; score: number }[];
+    analytics: { trend: string; seasonality: string;
+      monthly?: { month: string; revenue: number; profit?: number }[];
+      forecast: null | { next: number; model: string };
+      regions: { region: string; revenue: number; change: number }[] };
+  };
+};
+
+export const token = {
+  get: () => sessionStorage.getItem("token"),
+  set: (t: string) => sessionStorage.setItem("token", t),
+  clear: () => sessionStorage.removeItem("token"),
+};
+
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  const saved = token.get();
+  if (saved) headers.set("Authorization", `Bearer ${saved}`);
+  if (typeof init.body === "string") headers.set("Content-Type", "application/json");
+  const res = await fetch(`/api${path}`, { ...init, headers });
+  const data = await res.json().catch(() => null);
+  if (res.status === 401 && saved) {
+    token.clear();
+    location.reload();
+  }
+  if (!res.ok) {
+    const d = data?.detail;
+    throw new Error(Array.isArray(d) ? d[0].msg : d ?? `Request failed (${res.status}). Is the API running?`);
+  }
+  return data as T;
+}

@@ -113,3 +113,15 @@ python -m uvicorn app.api.main:app --reload
 
 Interactive docs: http://127.0.0.1:8000/docs. For local development only: registration is
 open, the login limit is per process, and runs execute inside the request.
+
+## React dashboard
+
+Needs Node.js 22+. With the API running, in a second terminal:
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Open http://localhost:5173. The dev server forwards `/api` to the API on port 8000.

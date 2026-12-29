@@ -1,0 +1,86 @@
+import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip,
+  XAxis, YAxis } from "recharts";
+import { Run } from "./api";
+
+const KPIS = ["REV_CUR", "REV_CHANGE", "REV_PCT", "PROFIT_CUR"];
+
+export default function Results({ run }: { run: Run }) {
+  const r = run.result;
+  if (!r) return <section className="card error">Run {run.status}: {run.error}</section>;
+  const monthly = r.analytics.monthly ?? [];
+  // the report is Markdown: show just the recommendations section as text
+  const advice = r.report.split("## Recommendations")[1]?.split("\n## ")[0]
+    .replace(/\*\*/g, "").trim().split("\n") ?? [];
+
+  function download() {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([r!.report], { type: "text/markdown" }));
+    link.download = `report-${run.id}.md`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  }
+
+  return (
+    <>
+      <div className="grid">
+        {KPIS.filter((k) => r.facts[k]).map((k) => (
+          <div className="card" key={k}><small>{r.facts[k].label}</small><h2>{r.facts[k].value}</h2></div>
+        ))}
+        {r.analytics.forecast && (
+          <div className="card"><small>Next month forecast ({r.analytics.forecast.model})</small>
+            <h2>{Math.round(r.analytics.forecast.next).toLocaleString()}</h2></div>
+        )}
+      </div>
+      <section className="card">
+        <h2>Revenue and profit by month</h2>
+        <ResponsiveContainer height={260}>
+          <LineChart data={monthly}>
+            <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
+            <XAxis dataKey="month" /><YAxis width={80} /><Tooltip /><Legend />
+            <Line dataKey="revenue" stroke="#38bdf8" />
+            <Line dataKey="profit" stroke="#34d399" />
+          </LineChart>
+        </ResponsiveContainer>
+        <p>{r.analytics.trend} {r.analytics.seasonality}</p>
+      </section>
+      <section className="card">
+        <h2>Revenue by region, latest month</h2>
+        <ResponsiveContainer height={220}>
+          <BarChart data={r.analytics.regions}>
+            <XAxis dataKey="region" /><YAxis width={80} /><Tooltip />
+            <Bar dataKey="revenue" fill="#818cf8" />
+          </BarChart>
+        </ResponsiveContainer>
+      </section>
+      <section className="card">
+        <h2>Anomalies</h2>
+        {r.anomalies.length === 0 && <p>None flagged.</p>}
+        {r.anomalies.map((a) => (
+          <p key={a.segment}><b className="error">{a.severity}</b> {a.segment}: {a.reason}</p>
+        ))}
+      </section>
+      <section className="card">
+        <h2>Recommendations</h2>
+        <p><span className={r.approved ? "ok" : "error"}>{r.approved ? "Passed review" : "Not approved"}</span>
+          {" "}· {r.mode} · {r.review}</p>
+        {advice.map((line, i) => <p key={i}>{line}</p>)}
+        <h3>Evidence</h3>
+        <table><tbody>{Object.entries(r.facts).map(([id, f]) => (
+          <tr key={id}><td>{id}</td><td>{f.label}</td><td>{f.value}</td></tr>
+        ))}</tbody></table>
+      </section>
+      <section className="card">
+        <h2>Agent timeline</h2>
+        {run.steps.map((s, i) => (
+          <p key={i}><span className={s.status === "failed" ? "error" : "ok"}>●</span>{" "}
+            {s.agent.replace("_", " ")} · {s.status} · {s.seconds.toFixed(2)}s {s.error}</p>
+        ))}
+        <p>{run.tokens} tokens</p>
+      </section>
+      <div className="no-print">
+        <button onClick={() => window.print()}>Print / save as PDF</button>{" "}
+        <button className="ghost" onClick={download}>Download full report</button>
+      </div>
+    </>
+  );
+}

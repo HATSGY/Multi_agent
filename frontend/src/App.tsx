@@ -1,0 +1,124 @@
+import { FormEvent, useEffect, useState } from "react";
+import { api, Dataset, Run, RunSummary, token } from "./api";
+import Results from "./Results";
+
+function Login({ onDone }: { onDone: () => void }) {
+  const [error, setError] = useState("");
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    const register = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "register";
+    setError("");
+    try {
+      if (register)
+        await api("/auth/register", { method: "POST", body: JSON.stringify(Object.fromEntries(data)) });
+      const body = new URLSearchParams(data as unknown as Record<string, string>);
+      const res = await api<{ access_token: string }>("/auth/login", { method: "POST", body });
+      token.set(res.access_token);
+      onDone();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+  return (
+    <form className="card login" onSubmit={submit}>
+      <h1>BI Operations Crew</h1>
+      <input name="username" placeholder="Username" required minLength={3} />
+      <input name="password" type="password" placeholder="Password (8+ characters)" required minLength={8} />
+      <button value="login">Sign in</button>
+      <button value="register" className="ghost">Create account</button>
+      {error && <p className="error">{error}</p>}
+    </form>
+  );
+}
+
+function Workspace() {
+  const [data, setData] = useState<Dataset>();
+  const [question, setQuestion] = useState("Why did sales change?");
+  const [run, setRun] = useState<Run>();
+  const [history, setHistory] = useState<RunSummary[]>([]);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+
+  const loadHistory = () => api<RunSummary[]>("/runs").then(setHistory);
+
+  async function attempt(label: string, work: () => Promise<void>) {
+    setBusy(label);
+    setError("");
+    try {
+      await work();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setBusy("");
+  }
+  useEffect(() => { attempt("", loadHistory); }, []);
+
+  const upload = (file: File) => attempt("Uploading…", async () => {
+    const body = new FormData();
+    body.append("file", file);
+    setData(undefined);
+    setRun(undefined);
+    setData(await api<Dataset>("/datasets", { method: "POST", body }));
+  });
+  const analyse = () => attempt("Agents are working…", async () => {
+    const body = JSON.stringify({ question, mapping: data!.mapping });
+    setRun(await api<Run>(`/datasets/${data!.id}/runs`, { method: "POST", body }));
+    await loadHistory();
+  });
+
+  return (
+    <div className="shell">
+      <aside>
+        <h2>BI Crew</h2>
+        <h3>Past runs</h3>
+        {history.map((r) => (
+          <button key={r.id} className="ghost" disabled={!!busy}
+            onClick={() => attempt("Loading…", async () => setRun(await api<Run>(`/runs/${r.id}`)))}>
+            #{r.id} {r.question} · {r.status}
+          </button>
+        ))}
+        <button onClick={() => { token.clear(); location.reload(); }}>Sign out</button>
+      </aside>
+      <main>
+        <section className="card no-print">
+          <h2>New analysis</h2>
+          <input type="file" accept=".csv,.xlsx" disabled={!!busy}
+            onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+          {data && <>
+            <p>{data.rows} rows. Check the column mapping:</p>
+            <div className="grid">
+              {Object.entries(data.mapping).map(([field, column]) => (
+                <label key={field}>{field}
+                  <select value={column ?? ""} onChange={(e) =>
+                    setData({ ...data, mapping: { ...data.mapping, [field]: e.target.value || null } })}>
+                    <option value="">—</option>
+                    {data.columns.map((c) => <option key={c}>{c}</option>)}
+                  </select>
+                </label>
+              ))}
+            </div>
+            <div className="scroll">
+              <table>
+                <thead><tr>{data.columns.map((c) => <th key={c}>{c}</th>)}</tr></thead>
+                <tbody>{data.preview.map((row, i) => (
+                  <tr key={i}>{data.columns.map((c) => <td key={c}>{String(row[c] ?? "")}</td>)}</tr>
+                ))}</tbody>
+              </table>
+            </div>
+            <input value={question} maxLength={500} onChange={(e) => setQuestion(e.target.value)} />
+            <button disabled={!!busy || !question} onClick={analyse}>Run agents</button>
+          </>}
+          {busy && <p>{busy}</p>}
+          {error && <p className="error">{error}</p>}
+        </section>
+        {run && <Results run={run} />}
+      </main>
+    </div>
+  );
+}
+
+export default function App() {
+  const [signedIn, setSignedIn] = useState(!!token.get());
+  return signedIn ? <Workspace /> : <Login onDone={() => setSignedIn(true)} />;
+}
