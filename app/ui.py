@@ -4,12 +4,12 @@ from html import escape
 import streamlit as st
 
 AGENTS = [
-    ("manager", "🧭", "Manager", "Routes your question", "#a78bfa"),
+    ("data_engineer", "🧹", "Data Engineer", "Cleans the data", "#a78bfa"),
     ("analyst", "📊", "Data Analyst", "Computes the figures", "#facc15"),
+    ("anomaly", "🚨", "Anomaly Detector", "Flags unusual sales", "#f87171"),
+    ("research", "🔎", "Research", "Finds reading links", "#34d399"),
     ("strategist", "💡", "Strategist", "Suggests actions", "#38bdf8"),
     ("reviewer", "🛡️", "Reviewer", "Checks the claims", "#fb923c"),
-    ("research", "🔎", "Research", "Finds reading links", "#34d399"),
-    ("writer", "✍️", "Writer", "Builds the report", "#f472b6"),
 ]
 
 CSS = """<style>

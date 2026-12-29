@@ -5,8 +5,8 @@ import os
 import streamlit as st
 from dotenv import load_dotenv
 
-from app.adapter import adapt, day_first, guess, read_file
-from app.analysis import DataError, prepare
+from app.adapter import day_first, guess, read_file
+from app.analysis import DataError
 from app.graph import build
 from app.ui import cards, header
 
@@ -60,27 +60,18 @@ signature = (file.name, file.size, tuple(mapping.values()), question, dayfirst)
 if st.button("🚀 Run analysis", type="primary"):
     st.session_state.pop("run", None)
     try:
-        table, adapted = adapt(raw, mapping, dayfirst)
-        df, notes = prepare(table, {c: c for c in table.columns})
-        notes = adapted + notes
-        state = {"question": question, "df": df, "notes": notes}
-        status = {"manager": "run", "analyst": "run"}
+        state = {"question": question, "raw": raw, "mapping": mapping, "dayfirst": dayfirst}
+        status = {"data_engineer": "run"}
         cards(slot, status)
         for update in build().stream(dict(state), stream_mode="updates"):
             for node, out in update.items():
                 state.update(out)
-                if node == "analyst":
-                    status.update(manager="done", analyst="done", strategist="run")
-                elif node == "strategist":
-                    status.update(strategist="done", reviewer="run")
-                elif node == "reviewer" and not out["approved"] and state["attempts"] < 3:
-                    status.update(strategist="run", reviewer="wait")
-                elif node == "reviewer":
-                    status.update(reviewer="done" if out["approved"] else "fail",
-                                  research="run", writer="run")
-                elif node == "writer":
-                    skipped = "Not performed" in state["report"]
-                    status.update(research="skip" if skipped else "done", writer="done")
+                node = node.removesuffix("_agent")
+                step = out["trace"][-1]["status"]
+                status[node] = {"done": "done", "skipped": "skip", "failed": "fail"}[step]
+                if node == "reviewer" and not out["approved"]:
+                    retry = state["attempts"] < 3 and not out.get("final")
+                    status.update({"strategist": "run"} if retry else {"reviewer": "fail"})
             cards(slot, status)
         st.session_state["run"] = (signature, state, status)
     except DataError as e:

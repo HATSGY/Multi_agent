@@ -6,11 +6,14 @@ from typing import Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from app.agents.anomaly import anomaly
+from app.agents.data_engineer import data_engineer
 from app.analysis import analyse
 from app.llm import Recommendation, Strategy, gemini_strategy
 from app.llm_reviewer import llm_review
 from app.manager import focus_facts
 from app.research import research_section
+from app.schemas import AgentStep
 
 MAX_ATTEMPTS = 3
 log = logging.getLogger("ops")
@@ -20,6 +23,12 @@ ID = re.compile(r"\{(\w+)\}")
 class State(TypedDict, total=False):
     question: str
     df: Any
+    raw: Any
+    mapping: dict
+    dayfirst: bool
+    quality: Any
+    anomalies: list
+    research: list[str]
     notes: list[str]
     facts: dict
     strategy: Strategy
@@ -66,6 +75,12 @@ def strategist(s: State):
         except Exception as e:  # any API or parsing failure falls back to rules
             log.warning("Gemini failed: %s", type(e).__name__)
     return {"strategy": rule_strategy(s["facts"]), "attempts": attempts, "mode": "rules"}
+
+
+def research(s: State):
+    lines = research_section(s["facts"])
+    skipped = any("Not performed" in line for line in lines)
+    return {"research": lines, **({"status": "skipped"} if skipped else {})}
 
 
 def check(strategy: Strategy, facts: dict) -> list[str]:
@@ -120,7 +135,11 @@ def writer(s: State):
         lines += ["## Recommendations", ""]
         for r in s["strategy"].recommendations:
             lines += [f"- **{fill(r.action).rstrip('.')}.** {fill(r.reason)} (Evidence: {', '.join(r.evidence)})"]
-    lines += research_section(facts)
+    if s.get("anomalies"):
+        lines += ["", "## Anomalies", ""]
+        lines += [f"- {a.severity.upper()} {a.segment.replace('|', '/')}: {a.reason} "
+                  f"(score {a.score})" for a in s["anomalies"]]
+    lines += s.get("research", [])
     lines += ["", "## Limits", ""]
     lines += [f"- Review: {s['review']}."]
     lines += [f"- {n}" for n in s.get("notes", [])]
@@ -128,23 +147,38 @@ def writer(s: State):
     return {"report": "\n".join(lines)}
 
 
-def timed(name, fn):
+def run_agent(name, fn, optional=False):
+    """Trace each agent. An optional agent may fail without stopping the run."""
     def node(s: State):
         start = time.perf_counter()
-        out = fn(s)
-        step = {"agent": name, "seconds": round(time.perf_counter() - start, 3)}
-        return {**out, "trace": s.get("trace", []) + [step]}
+        status, error = "done", ""
+        try:
+            out = dict(fn(s))
+            status = out.pop("status", "done")
+        except Exception as e:
+            if not optional:
+                raise
+            log.warning("%s failed: %s", name, type(e).__name__)
+            out, status, error = {}, "failed", type(e).__name__
+        step = AgentStep(agent=name, status=status, error=error,
+                         seconds=round(time.perf_counter() - start, 3))
+        return {**out, "trace": s.get("trace", []) + [step.model_dump()]}
     return node
 
 
 def build():
     g = StateGraph(State)
-    for name, fn in [("analyst", analyst), ("strategist", strategist),
-                     ("reviewer", reviewer), ("writer", writer)]:
-        g.add_node(name, timed(name, fn))
-    g.add_edge(START, "analyst")
-    g.add_edge("analyst", "strategist")
-    g.add_edge("strategist", "reviewer")
-    g.add_conditional_edges("reviewer", route, ["strategist", "writer"])
-    g.add_edge("writer", END)
+    for name, fn, optional in [
+            ("data_engineer", data_engineer, False), ("analyst", analyst, False),
+            ("anomaly", anomaly, True), ("research", research, True),
+            ("strategist", strategist, False), ("reviewer", reviewer, False),
+            ("writer", writer, False)]:
+        g.add_node(f"{name}_agent", run_agent(name, fn, optional))
+    order = ["data_engineer", "analyst", "anomaly", "research", "strategist", "reviewer"]
+    g.add_edge(START, "data_engineer_agent")
+    for a, b in zip(order, order[1:]):
+        g.add_edge(f"{a}_agent", f"{b}_agent")
+    g.add_conditional_edges("reviewer_agent", lambda s: f"{route(s)}_agent",
+                            ["strategist_agent", "writer_agent"])
+    g.add_edge("writer_agent", END)
     return g.compile()

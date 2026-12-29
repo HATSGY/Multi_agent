@@ -6,19 +6,20 @@ Upload retail sales data and get a report on what changed between the last two c
 months, with recommendations to investigate. Python does the calculations. Gemini writes
 the recommendations.
 
-**Status:** working core of a planned six-agent system. It is not production ready.
+**Status:** six agents in one LangGraph workflow. It is not production ready.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    U[CSV or Excel] --> P[Validate and map columns]
-    P --> A[Analyst: Python KPIs]
-    A --> S[Strategist: Gemini or rules]
-    S --> R[Reviewer: code checks]
-    R -- failed, up to 3 attempts --> S
-    R -- passed or limit reached --> W[Writer: report]
+    D[Data Engineer] --> A[Business Analyst] --> N[Anomaly] --> R[Research]
+    R --> S[Strategist] --> V[Reviewer]
+    V -- rewrite --> S
+    V --> W[Report]
 ```
+
+Only the Strategist and Reviewer use Gemini. Research uses Tavily when configured.
+The Reviewer fails closed: unresolved or unavailable reviews withhold recommendations.
 
 - **Numbers:** each computed value has an ID. The strategist cites IDs and code fills in
   the values. Typed digits and unknown IDs are rejected.
@@ -86,11 +87,11 @@ Measured before the LLM reviewer was added.
 - Code checks numbers and IDs, and a second Gemini call reviews the wording; it can still miss errors.
 - Only the last two complete months are compared.
 - A keyword router chooses which results to show based on the question.
-- No research agent, LLM reviewer, API, database, user accounts or PDF export.
+- Research returns unverified links only. No API, database, user accounts or PDF export.
 - Free-tier Gemini quotas can be exhausted quickly.
 - The Docker image has not been verified.
 
 ## Roadmap
 
-1. Research agent with cited sources
+1. Evidence extraction for research sources
 2. Verified Docker deployment and hosted demo
