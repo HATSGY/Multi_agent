@@ -79,10 +79,11 @@ Both were equally accurate, and the single call was faster and used fewer tokens
 is not a like-for-like comparison: the pipeline also writes recommendations. At least one
 Gemini call failed during the run, and recommendation quality was not scored.
 
+Measured before the LLM reviewer was added.
+
 ## Limitations
 
-- The reviewer checks numbers and IDs, not reasoning. Recommendations can be badly worded
-  or suggest causes the data cannot support.
+- Code checks numbers and IDs, and a second Gemini call reviews the wording; it can still miss errors.
 - Only the last two complete months are compared.
 - A keyword router chooses which results to show based on the question.
 - No research agent, LLM reviewer, API, database, user accounts or PDF export.
@@ -91,6 +92,5 @@ Gemini call failed during the run, and recommendation quality was not scored.
 
 ## Roadmap
 
-1. LLM reviewer for unsupported claims
-2. Research agent with cited sources
-3. Verified Docker deployment and hosted demo
+1. Research agent with cited sources
+2. Verified Docker deployment and hosted demo
