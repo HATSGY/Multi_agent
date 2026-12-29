@@ -8,6 +8,7 @@ from langgraph.graph import END, START, StateGraph
 
 from app.analysis import analyse
 from app.llm import Recommendation, Strategy, gemini_strategy
+from app.llm_reviewer import llm_review
 from app.manager import focus_facts
 
 MAX_ATTEMPTS = 3
@@ -26,6 +27,7 @@ class State(TypedDict, total=False):
     tokens: int
     mode: str
     focus: str
+    review: str
     report: str
     approved: bool
     trace: list[dict]
@@ -84,7 +86,11 @@ def check(strategy: Strategy, facts: dict) -> list[str]:
 
 def reviewer(s: State):
     errors = check(s["strategy"], s["facts"])
-    return {"feedback": errors, "approved": not errors}
+    if errors:
+        return {"feedback": errors, "approved": False, "review": "failed code checks"}
+    if s["mode"] != "Gemini":
+        return {"feedback": [], "approved": True, "review": "code checks only"}
+    return llm_review(s)
 
 
 def route(s: State) -> str:
@@ -99,6 +105,7 @@ def writer(s: State):
     if not s["approved"]:
         lines += ["> **NOT APPROVED:** recommendations failed checks and were withheld.", ""]
     lines += ["## Measured results", "", "| ID | Measure | Value |", "|---|---|---|"]
+    lines += [f"- Review: {s['review']}."]
     lines += [f"| {k} | {f['label'].replace('|', '/')} | {f['value']} |" for k, f in facts.items()]
     lines += ["", "These figures show what changed, not why.", ""]
     if s["approved"]:
