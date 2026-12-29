@@ -8,6 +8,7 @@ from langgraph.graph import END, START, StateGraph
 
 from app.analysis import analyse
 from app.llm import Recommendation, Strategy, gemini_strategy
+from app.manager import focus_facts
 
 MAX_ATTEMPTS = 3
 log = logging.getLogger("ops")
@@ -24,6 +25,7 @@ class State(TypedDict, total=False):
     attempts: int
     tokens: int
     mode: str
+    focus: str
     report: str
     approved: bool
     trace: list[dict]
@@ -45,7 +47,8 @@ def rule_strategy(facts: dict) -> Strategy:
 
 
 def analyst(s: State):
-    return {"facts": analyse(s["df"])}
+    focus, facts = focus_facts(s["question"], analyse(s["df"]))
+    return {"facts": facts, "focus": focus}
 
 
 def strategist(s: State):
