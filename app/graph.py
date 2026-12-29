@@ -105,7 +105,6 @@ def writer(s: State):
     if not s["approved"]:
         lines += ["> **NOT APPROVED:** recommendations failed checks and were withheld.", ""]
     lines += ["## Measured results", "", "| ID | Measure | Value |", "|---|---|---|"]
-    lines += [f"- Review: {s['review']}."]
     lines += [f"| {k} | {f['label'].replace('|', '/')} | {f['value']} |" for k, f in facts.items()]
     lines += ["", "These figures show what changed, not why.", ""]
     if s["approved"]:
@@ -113,6 +112,7 @@ def writer(s: State):
         for r in s["strategy"].recommendations:
             lines += [f"- **{fill(r.action).rstrip('.')}.** {fill(r.reason)} (Evidence: {', '.join(r.evidence)})"]
     lines += ["", "## Limits", "", "- External market research was not performed."]
+    lines += [f"- Review: {s['review']}."]
     lines += [f"- {n}" for n in s.get("notes", [])]
     lines += [f"- Strategy source: {s['mode']}; attempts: {s['attempts']}."]
     return {"report": "\n".join(lines)}
