@@ -44,8 +44,8 @@ def call_gemini(prompt: str, schema: type[BaseModel], tries: int = 3) -> tuple[s
             usage = response.usage_metadata
             tokens = (usage.total_token_count or 0) if usage else 0
             return response.text or "", tokens
-        except Exception:
-            if attempt == tries - 1:
+        except Exception as e:
+            if attempt == tries - 1 or getattr(e, "code", None) == 429:
                 raise
             time.sleep(2 ** attempt)
     raise RuntimeError("tries must be positive")
