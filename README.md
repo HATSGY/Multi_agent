@@ -84,14 +84,13 @@ Gemini call failed during the run, and recommendation quality was not scored.
 - The reviewer checks numbers and IDs, not reasoning. Recommendations can be badly worded
   or suggest causes the data cannot support.
 - Only the last two complete months are compared.
-- The question does not yet change which analysis runs.
-- No research agent, LLM reviewer, manager agent, API, database, user accounts or PDF export.
+- A keyword router chooses which results to show based on the question.
+- No research agent, LLM reviewer, API, database, user accounts or PDF export.
 - Free-tier Gemini quotas can be exhausted quickly.
 - The Docker image has not been verified.
 
 ## Roadmap
 
-1. Manager agent to route questions
-2. LLM reviewer for unsupported claims
-3. Research agent with cited sources
-4. Verified Docker deployment and hosted demo
+1. LLM reviewer for unsupported claims
+2. Research agent with cited sources
+3. Verified Docker deployment and hosted demo
