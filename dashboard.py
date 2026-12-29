@@ -97,7 +97,24 @@ b.metric(f"Revenue {monthly.index[-2]}", f"{before:,.0f}")
 c.metric("Gemini tokens", f"{result.get('tokens', 0):,}")
 d.metric("Strategy by", "Gemini" if result["mode"] == "Gemini" else "Rules")
 
-overview, report, log = st.tabs(["📈 Overview", "📄 Report", "🧾 Agent log"])
+overview, outlook, report, log = st.tabs(
+    ["📈 Overview", "🔮 Outlook", "📄 Report", "🧾 Agent log"])
+with outlook:
+    info = result["analytics"]
+    st.write(info["trend"])
+    st.write(info["seasonality"])
+    if info["forecast"]:
+        st.metric("Next month forecast", f"{info['forecast']['next']:,.0f}",
+                  help=f"Model: {info['forecast']['model']}")
+        st.caption("Backtest of each model (lower error is better)")
+        st.dataframe(info["forecast"]["scores"], hide_index=True)
+    else:
+        st.info("A forecast needs at least 6 months of data.")
+    for title, key in (("Regions", "regions"), ("Products", "products")):
+        st.subheader(title)
+        st.dataframe(info[key], hide_index=True)
+    for line in info["correlations"]:
+        st.write(line)
 with overview:
     st.subheader("Revenue by month")
     st.area_chart(monthly, color="#38bdf8")

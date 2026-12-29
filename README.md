@@ -8,6 +8,12 @@ the recommendations.
 
 **Status:** six agents in one LangGraph workflow. It is not production ready.
 
+## Analytics
+
+- **Forecast:** one month ahead. Last value, 3-month average, linear trend and (with 24+ months) same month last year are compared by rolling-origin backtest (MAE, RMSE, MAPE).
+- **Trend:** slope of the last 12 months. **Seasonality:** needs 24 months.
+- **Correlation:** price changes against unit changes per product, at least 8 changes.
+
 ## How it works
 
 ```mermaid

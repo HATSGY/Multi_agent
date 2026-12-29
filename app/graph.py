@@ -14,6 +14,7 @@ from app.llm_reviewer import llm_review
 from app.manager import focus_facts
 from app.research import research_section
 from app.schemas import AgentStep
+from app.services.analytics import analyse_history, report_lines
 
 MAX_ATTEMPTS = 3
 log = logging.getLogger("ops")
@@ -28,6 +29,7 @@ class State(TypedDict, total=False):
     dayfirst: bool
     quality: Any
     anomalies: list
+    analytics: dict
     research: list[str]
     notes: list[str]
     facts: dict
@@ -61,7 +63,7 @@ def rule_strategy(facts: dict) -> Strategy:
 
 def analyst(s: State):
     focus, facts = focus_facts(s["question"], analyse(s["df"]))
-    return {"facts": facts, "focus": focus}
+    return {"facts": facts, "focus": focus, "analytics": analyse_history(s["df"])}
 
 
 def strategist(s: State):
@@ -139,6 +141,7 @@ def writer(s: State):
         lines += ["", "## Anomalies", ""]
         lines += [f"- {a.severity.upper()} {a.segment.replace('|', '/')}: {a.reason} "
                   f"(score {a.score})" for a in s["anomalies"]]
+    lines += report_lines(s["analytics"])
     lines += s.get("research", [])
     lines += ["", "## Limits", ""]
     lines += [f"- Review: {s['review']}."]

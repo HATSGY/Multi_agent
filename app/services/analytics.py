@@ -1,0 +1,87 @@
+"""Trend, seasonality, performance and correlation. Plain pandas, no LLM."""
+import numpy as np
+import pandas as pd
+
+from app.services.forecasting import forecast
+
+
+def monthly_revenue(df: pd.DataFrame) -> pd.Series:
+    total = df.groupby(df["date"].dt.to_period("M"))["revenue"].sum()
+    return total.reindex(pd.period_range(total.index.min(), total.index.max()), fill_value=0)
+
+
+def trend(monthly: pd.Series) -> str:
+    recent = monthly.iloc[-12:]
+    if len(recent) < 4 or recent.mean() <= 0:
+        return "Not enough history for a trend."
+    slope = np.polyfit(np.arange(len(recent)), recent.to_numpy(float), 1)[0]
+    percent = slope / recent.mean() * 100
+    word = "rising" if percent > 1 else "falling" if percent < -1 else "flat"
+    return f"Revenue is {word}: {percent:+.1f}% a month over {len(recent)} months."
+
+
+def seasonality(monthly: pd.Series) -> str:
+    if len(monthly) < 24:
+        return f"Seasonality needs 24 months of data; this file has {len(monthly)}."
+    detrended = monthly / monthly.rolling(12, center=True, min_periods=12).mean()
+    index = detrended.groupby(detrended.index.month).mean().dropna()
+    if index.empty:
+        return "Seasonality could not be estimated."
+    month = {i: pd.Timestamp(2000, i, 1).month_name() for i in (index.idxmax(), index.idxmin())}
+    return (f"Strongest month is {month[index.idxmax()]} ({index.max():.2f}x trend), "
+            f"weakest {month[index.idxmin()]} ({index.min():.2f}x).")
+
+
+def performance(df: pd.DataFrame, by: str) -> list[dict]:
+    """Latest month against the one before, with each group's share."""
+    month = df["date"].dt.to_period("M")
+    last = month.max()
+    now = df[month == last].groupby(by)["revenue"].sum()
+    before = df[month == last - 1].groupby(by)["revenue"].sum()
+    names = now.index.union(before.index)
+    now, before = now.reindex(names, fill_value=0), before.reindex(names, fill_value=0)
+    return [{by: n, "revenue": float(now[n]),
+             "share %": round(float(now[n] / now.sum() * 100), 1) if now.sum() else 0.0,
+             "change": float(now[n] - before[n])}
+            for n in now.sort_values(ascending=False).index]
+
+
+def price_volume_correlation(df: pd.DataFrame) -> list[str]:
+    """Correlates month-to-month changes, so a shared trend does not fake a link."""
+    if "units" not in df:
+        return []
+    lines = []
+    for product, group in df.groupby("product"):
+        m = group.groupby(group["date"].dt.to_period("M"))[["units", "revenue"]].sum()
+        m = m[m["units"] > 0]
+        changes = pd.DataFrame({"price": m["revenue"] / m["units"],
+                                "units": m["units"]}).pct_change().dropna()
+        if len(changes) < 8 or (changes.std() < 1e-9).any():
+            continue
+        r = changes["price"].corr(changes["units"])
+        if abs(r) >= 0.6:
+            lines.append(f"{product}: price and units moved "
+                         f"{'together' if r > 0 else 'in opposite directions'} (r = {r:.2f}, "
+                         f"{len(changes)} changes). This is not proof of cause.")
+    return lines[:5]
+
+
+def analyse_history(df: pd.DataFrame) -> dict:
+    monthly = monthly_revenue(df)
+    return {"trend": trend(monthly), "seasonality": seasonality(monthly),
+            "forecast": forecast(monthly),
+            "regions": performance(df, "region"), "products": performance(df, "product"),
+            "correlations": price_volume_correlation(df)}
+
+
+def report_lines(a: dict) -> list[str]:
+    lines = ["", "## Trends and forecast", "", f"- {a['trend']}", f"- {a['seasonality']}"]
+    f = a["forecast"]
+    if f:
+        mae = next(s["MAE"] for s in f["scores"] if s["model"] == f["model"])
+        lines.append(f"- Next month, all revenue: about {f['next']:,.0f} ({f['model']}). "
+                     f"Backtest MAE {mae:,.0f} over {f['tested_months']} months. The model was "
+                     "picked on those months, so expect real error to be higher.")
+    else:
+        lines.append("- Forecast needs at least 6 months of data.")
+    return lines + [f"- {c}" for c in a["correlations"]]
