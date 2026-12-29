@@ -1,0 +1,109 @@
+"""Deterministic analysis. Every number in a report comes from here."""
+import pandas as pd
+
+REQUIRED = ["date", "region", "product", "units", "revenue"]
+OPTIONAL = ["cost"]
+MAX_ROWS = 200_000
+MONEY = r"(?i)rs\.?|inr|[₹$€£,\s]"
+
+
+class DataError(ValueError):
+    pass
+
+
+def prepare(raw: pd.DataFrame, mapping: dict[str, str],
+            dayfirst: bool = False) -> tuple[pd.DataFrame, list[str]]:
+    if len(raw) > MAX_ROWS:
+        raise DataError(f"File has more than {MAX_ROWS:,} rows")
+    missing = [c for c in REQUIRED if mapping.get(c) not in raw.columns]
+    if missing:
+        raise DataError(f"Map these columns: {', '.join(missing)}")
+    cols = {mapping[c]: c for c in REQUIRED + OPTIONAL if mapping.get(c) in raw.columns}
+    if len(cols) != len([c for c in REQUIRED + OPTIONAL if mapping.get(c) in raw.columns]):
+        raise DataError("Each field needs its own column")
+    df = raw[list(cols)].rename(columns=cols).copy()
+    notes = []
+    df["date"] = parse_dates(df["date"], dayfirst)
+    for c in ("units", "revenue", "cost"):
+        if c in df:
+            if not pd.api.types.is_numeric_dtype(df[c]):
+                df[c] = df[c].astype("string").str.replace(MONEY, "", regex=True)
+            df[c] = pd.to_numeric(df[c], errors="coerce")
+    before = len(df)
+    df = df.dropna()
+    if before - len(df):
+        notes.append(f"Dropped {before - len(df)} rows with missing or invalid values.")
+    if df.duplicated().any():
+        notes.append(f"{int(df.duplicated().sum())} identical rows found and kept; check them.")
+    if df.empty:
+        raise DataError("No valid rows")
+    last = df["date"].max()
+    if not last.is_month_end:
+        df = df[df["date"] < last.normalize().replace(day=1)]
+        notes.append(f"Excluded {last:%B %Y}: data stops before month end.")
+    if df["date"].dt.to_period("M").nunique() < 2:
+        raise DataError("Need at least two complete months")
+    if "cost" not in df:
+        notes.append("No cost column, so profit is not reported.")
+    return df, notes
+
+
+def parse_dates(col: pd.Series, dayfirst: bool) -> pd.Series:
+    if pd.api.types.is_datetime64_any_dtype(col):
+        return col
+    text = col.astype("string").str.strip()
+    iso = text.str.match(r"\d{4}-").fillna(False).astype(bool)
+    out = pd.Series(pd.NaT, index=col.index, dtype="datetime64[ns]")
+    for mask, first in ((iso, False), (~iso, dayfirst)):
+        if mask.any():
+            out[mask] = pd.to_datetime(text[mask], errors="coerce", format="mixed",
+                                       dayfirst=first)
+    return out
+
+
+def analyse(df: pd.DataFrame) -> dict[str, dict]:
+    """Return facts keyed by ID: {label, value (display string), raw}."""
+    month = df["date"].dt.to_period("M")
+    prev, cur = sorted(month.unique())[-2:]
+    if (cur - prev).n != 1:
+        raise DataError("The last two months in the data are not consecutive")
+    a, b = df[month == prev], df[month == cur]
+    facts: dict[str, dict] = {}
+
+    def add(key, label, raw, pct=False, name=""):
+        value = f"{raw:+.1f}%" if pct else f"{raw:,.2f}"
+        facts[key] = {"label": label, "value": value, "raw": float(raw), "name": name}
+
+    r0, r1 = a["revenue"].sum(), b["revenue"].sum()
+    add("REV_PREV", f"Revenue {prev}", r0)
+    add("REV_CUR", f"Revenue {cur}", r1)
+    add("REV_CHANGE", "Revenue change", r1 - r0)
+    if r0:
+        add("REV_PCT", "Revenue change percent", (r1 - r0) / r0 * 100, pct=True)
+    if "cost" in df:
+        add("PROFIT_PREV", f"Profit {prev}", r0 - a["cost"].sum())
+        add("PROFIT_CUR", f"Profit {cur}", r1 - b["cost"].sum())
+
+    # Volume / mix / price on products sold (positive units) in both months
+    p = a.groupby("product")[["units", "revenue"]].sum()
+    c = b.groupby("product")[["units", "revenue"]].sum()
+    common = p[p.units > 0].index.intersection(c[c.units > 0].index)
+    p0, c1 = p.loc[common], c.loc[common]
+    if len(common):
+        price0, price1 = p0.revenue / p0.units, c1.revenue / c1.units
+        avg0 = p0.revenue.sum() / p0.units.sum()
+        volume = (c1.units.sum() - p0.units.sum()) * avg0
+        mix = (c1.units * price0).sum() - c1.units.sum() * avg0
+        price = (c1.units * (price1 - price0)).sum()
+        add("VOLUME", "Effect of units sold", volume)
+        add("MIX", "Effect of product mix", mix)
+        add("PRICE", "Effect of average selling price", price)
+        add("OTHER", "Effect of new, dropped or returned-only products",
+            (r1 - r0) - volume - mix - price)
+
+    for dim, tag in (("region", "REG"), ("product", "PROD")):
+        delta = b.groupby(dim)["revenue"].sum().sub(
+            a.groupby(dim)["revenue"].sum(), fill_value=0).sort_values()
+        for i, (name, d) in enumerate(delta[delta < 0].head(3).items(), 1):
+            add(f"{tag}{i}", f"Revenue change, {dim} {str(name)[:40]!r}", d, name=str(name)[:40])
+    return facts

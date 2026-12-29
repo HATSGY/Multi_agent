@@ -1,0 +1,130 @@
+import logging
+import os
+import re
+import time
+from typing import Any, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+
+from app.analysis import analyse
+from app.llm import Recommendation, Strategy, gemini_strategy
+
+MAX_ATTEMPTS = 3
+log = logging.getLogger("ops")
+ID = re.compile(r"\{(\w+)\}")
+
+
+class State(TypedDict, total=False):
+    question: str
+    df: Any
+    notes: list[str]
+    facts: dict
+    strategy: Strategy
+    feedback: list[str]
+    attempts: int
+    tokens: int
+    mode: str
+    report: str
+    approved: bool
+    trace: list[dict]
+
+
+def rule_strategy(facts: dict) -> Strategy:
+    recs = []
+    for key, f in facts.items():
+        if re.fullmatch(r"(REG|PROD)1", key):
+            recs.append(Recommendation(
+                action=f"Investigate the fall in {f['name']}",
+                reason=f"Revenue there changed by {{{key}}}. Check stock, pricing and promotions "
+                       "as possible causes (hypotheses).",
+                evidence=[key]))
+    if not recs:
+        recs.append(Recommendation(action="Keep monitoring", evidence=["REV_CHANGE"],
+                                   reason="No region or product fell. Change: {REV_CHANGE}."))
+    return Strategy(recommendations=recs)
+
+
+def analyst(s: State):
+    return {"facts": analyse(s["df"])}
+
+
+def strategist(s: State):
+    attempts = s.get("attempts", 0) + 1
+    tokens = s.get("tokens", 0)
+    if os.getenv("GEMINI_API_KEY") and os.getenv("GEMINI_MODEL"):
+        try:
+            result, used = gemini_strategy(s["question"], s["facts"], s.get("feedback", []))
+            return {"strategy": result, "attempts": attempts, "tokens": tokens + used,
+                    "mode": "Gemini"}
+        except Exception as e:  # any API or parsing failure falls back to rules
+            log.warning("Gemini failed: %s", type(e).__name__)
+    return {"strategy": rule_strategy(s["facts"]), "attempts": attempts, "mode": "rules"}
+
+
+def check(strategy: Strategy, facts: dict) -> list[str]:
+    errors = [] if strategy.recommendations else ["No recommendations"]
+    for i, r in enumerate(strategy.recommendations, 1):
+        text = f"{r.action} {r.reason}"
+        if not r.evidence or set(r.evidence) - set(facts):
+            errors.append(f"Recommendation {i}: missing or unknown evidence")
+        if set(ID.findall(text)) - set(facts):
+            errors.append(f"Recommendation {i}: unknown fact ID")
+        # names such as 'SKU 12' come from labels; all other digits are rejected
+        bare = ID.sub("", text)
+        for f in facts.values():
+            if any(c.isalpha() for c in f.get("name", "")):
+                bare = bare.replace(f["name"], "")
+        if re.search(r"\d", bare):
+            errors.append(f"Recommendation {i}: contains a typed number")
+    return errors
+
+
+def reviewer(s: State):
+    errors = check(s["strategy"], s["facts"])
+    return {"feedback": errors, "approved": not errors}
+
+
+def route(s: State) -> str:
+    return "writer" if s["approved"] or s["attempts"] >= MAX_ATTEMPTS else "strategist"
+
+
+def writer(s: State):
+    facts = s["facts"]
+    def fill(t):
+        return ID.sub(lambda m: facts.get(m[1], {}).get("value", "[unverified]"), t)
+    lines = ["# Sales intelligence report", "", f"**Question:** {s['question']}", ""]
+    if not s["approved"]:
+        lines += ["> **NOT APPROVED:** recommendations failed checks and were withheld.", ""]
+    lines += ["## Measured results", "", "| ID | Measure | Value |", "|---|---|---|"]
+    lines += [f"| {k} | {f['label'].replace('|', '/')} | {f['value']} |" for k, f in facts.items()]
+    lines += ["", "These figures show what changed, not why.", ""]
+    if s["approved"]:
+        lines += ["## Recommendations", ""]
+        for r in s["strategy"].recommendations:
+            lines += [f"- **{fill(r.action).rstrip('.')}.** {fill(r.reason)} (Evidence: {', '.join(r.evidence)})"]
+    lines += ["", "## Limits", "", "- External market research was not performed."]
+    lines += [f"- {n}" for n in s.get("notes", [])]
+    lines += [f"- Strategy source: {s['mode']}; attempts: {s['attempts']}."]
+    return {"report": "\n".join(lines)}
+
+
+def timed(name, fn):
+    def node(s: State):
+        start = time.perf_counter()
+        out = fn(s)
+        step = {"agent": name, "seconds": round(time.perf_counter() - start, 3)}
+        return {**out, "trace": s.get("trace", []) + [step]}
+    return node
+
+
+def build():
+    g = StateGraph(State)
+    for name, fn in [("analyst", analyst), ("strategist", strategist),
+                     ("reviewer", reviewer), ("writer", writer)]:
+        g.add_node(name, timed(name, fn))
+    g.add_edge(START, "analyst")
+    g.add_edge("analyst", "strategist")
+    g.add_edge("strategist", "reviewer")
+    g.add_conditional_edges("reviewer", route, ["strategist", "writer"])
+    g.add_edge("writer", END)
+    return g.compile()
