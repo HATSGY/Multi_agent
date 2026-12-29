@@ -35,8 +35,8 @@ def llm_review(state) -> dict:
     try:
         problems, used = ask(facts, recs)
     except Exception:  # quota or server error: say the review did not happen
-        return {"approved": True, "feedback": [],
-                "review": "code checks only; LLM review was unavailable"}
+        return {"approved": False, "final": True, "feedback": [],
+                "review": "unverified: LLM review was unavailable"}
     tokens = state.get("tokens", 0) + used
     if not problems:
         return {"approved": True, "feedback": [], "tokens": tokens,
@@ -45,5 +45,5 @@ def llm_review(state) -> dict:
         return {"approved": False, "feedback": problems, "tokens": tokens,
                 "review": "rewrite requested"}
     concerns = " ".join(re.sub(r"\d[\d,.]*", "#", " ".join(p.split())) for p in problems[:3])
-    return {"approved": True, "feedback": problems, "tokens": tokens,
-            "review": f"passed code checks; LLM reviewer still has concerns: {concerns}"}
+    return {"approved": False, "final": True, "feedback": problems, "tokens": tokens,
+            "review": f"rejected: LLM reviewer still has concerns: {concerns}"}

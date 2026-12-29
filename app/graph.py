@@ -31,6 +31,7 @@ class State(TypedDict, total=False):
     review: str
     report: str
     approved: bool
+    final: bool
     trace: list[dict]
 
 
@@ -80,6 +81,13 @@ def check(strategy: Strategy, facts: dict) -> list[str]:
         for f in facts.values():
             if any(c.isalpha() for c in f.get("name", "")):
                 bare = bare.replace(f["name"], "")
+        claim = bare.replace(r.action, "", 1).lower()
+        fell = any(facts.get(k, {}).get("raw", 0) < 0 for k in r.evidence)
+        if fell and re.search(r"\b(rose|risen|increased|grew|grown|doubled|tripled)\b", claim):
+            errors.append(f"Recommendation {i}: says a rise where the evidence shows a fall")
+        if (re.search(r"\b(because|due to|caused by|driven by|as a result of)\b", claim)
+                and not re.search(r"\b(may|might|could|possibl\w*|hypothes\w*)\b", claim)):
+            errors.append(f"Recommendation {i}: states an unproven cause as fact")
         if re.search(r"\d", bare):
             errors.append(f"Recommendation {i}: contains a typed number")
     return errors
@@ -95,7 +103,7 @@ def reviewer(s: State):
 
 
 def route(s: State) -> str:
-    return "writer" if s["approved"] or s["attempts"] >= MAX_ATTEMPTS else "strategist"
+    return "writer" if s["approved"] or s.get("final") or s["attempts"] >= MAX_ATTEMPTS else "strategist"
 
 
 def writer(s: State):

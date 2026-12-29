@@ -4,11 +4,27 @@ import pandas as pd
 REQUIRED = ["date", "region", "product", "units", "revenue"]
 OPTIONAL = ["cost"]
 MAX_ROWS = 200_000
-MONEY = r"(?i)rs\.?|inr|[₹$€£,\s]"
+MONEY = r"(?i)rs\.?|inr|[₹$€£\s]"
 
 
 class DataError(ValueError):
     pass
+
+
+def to_number(col: pd.Series) -> pd.Series:
+    """Parse money text, reading 1.200,50 style columns correctly."""
+    if pd.api.types.is_numeric_dtype(col):
+        return col
+    text = col.astype("string").str.replace(MONEY, "", regex=True)
+    european = text.str.contains(r",\d{1,2}$|\.\d{3}\.|\.\d{3},", na=False).any()
+    english = text.str.contains(r"\.\d{1,2}$|,\d{3},|,\d{3}\.", na=False).any()
+    if european and english:
+        raise DataError(f"Column {col.name!r} mixes 1,200.50 and 1.200,50 number styles")
+    if european:
+        text = text.str.replace(".", "", regex=False).str.replace(",", ".", regex=False)
+    else:
+        text = text.str.replace(",", "", regex=False)
+    return pd.to_numeric(text, errors="coerce")
 
 
 def prepare(raw: pd.DataFrame, mapping: dict[str, str],
@@ -26,10 +42,11 @@ def prepare(raw: pd.DataFrame, mapping: dict[str, str],
     df["date"] = parse_dates(df["date"], dayfirst)
     for c in ("units", "revenue", "cost"):
         if c in df:
-            if not pd.api.types.is_numeric_dtype(df[c]):
-                df[c] = df[c].astype("string").str.replace(MONEY, "", regex=True)
-            df[c] = pd.to_numeric(df[c], errors="coerce")
+            df[c] = to_number(df[c])
     before = len(df)
+    if "cost" in df and df["cost"].isna().any():
+        notes.append(f"{int(df['cost'].isna().sum())} rows have no cost; profit is not reported.")
+        df = df.drop(columns="cost")
     df = df.dropna()
     if before - len(df):
         notes.append(f"Dropped {before - len(df)} rows with missing or invalid values.")

@@ -3,7 +3,7 @@ import re
 
 import pandas as pd
 
-from app.analysis import MONEY, DataError, parse_dates
+from app.analysis import MAX_ROWS, DataError, parse_dates, to_number
 
 # first match wins; names are compared without spaces, case or punctuation
 NAMES = {
@@ -63,13 +63,15 @@ def adapt(raw: pd.DataFrame, mapping: dict, dayfirst: bool) -> tuple[pd.DataFram
         raise DataError("Choose a sales amount column, or both quantity and price")
     if len(set(chosen.values())) != len(chosen):
         raise DataError("Each field needs its own column")
+    if len(raw) > MAX_ROWS:
+        raise DataError(f"File has more than {MAX_ROWS:,} rows")
     notes: list[str] = []
+    repeats = int(raw.duplicated().sum())
+    if repeats:
+        notes.append(f"{repeats:,} identical rows found and kept; check them.")
 
     def number(field):
-        col = raw[chosen[field]]
-        if not pd.api.types.is_numeric_dtype(col):
-            col = col.astype("string").str.replace(MONEY, "", regex=True)
-        return pd.to_numeric(col, errors="coerce")
+        return to_number(raw[chosen[field]])
 
     df = pd.DataFrame({"date": parse_dates(raw[chosen["date"]], dayfirst)})
     for field in ("region", "product"):
@@ -92,6 +94,9 @@ def adapt(raw: pd.DataFrame, mapping: dict, dayfirst: bool) -> tuple[pd.DataFram
     if "cost" in chosen:
         df["cost"] = number("cost")
 
+    if "cost" in df and df["cost"].isna().any():
+        notes.append(f"{int(df['cost'].isna().sum())} rows have no cost; profit is not reported.")
+        df = df.drop(columns="cost")
     before = len(df)
     df = df.dropna()
     if len(df) < before:
