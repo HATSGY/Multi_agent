@@ -36,6 +36,6 @@ def forecast(monthly: pd.Series) -> dict | None:
         scores.append({"model": name, "MAE": float(np.abs(error).mean()),
                        "RMSE": float(np.sqrt((error ** 2).mean())),
                        "MAPE %": None if mape is None else float(mape)})
-    best = min(scores, key=lambda s: s["MAE"])
+    best = min(scores, key=lambda s: round(s["MAE"], 2))
     return {"model": best["model"], "next": max(0.0, float(models[best["model"]](values))),
             "scores": scores, "tested_months": len(actual)}
