@@ -37,6 +37,7 @@ function Workspace() {
   const [data, setData] = useState<Dataset>();
   const [question, setQuestion] = useState("Why did sales change?");
   const [run, setRun] = useState<Run>();
+  const [order, setOrder] = useState("");
   const [history, setHistory] = useState<RunSummary[]>([]);
   const [busy, setBusy] = useState("");
   const [metrics, setMetrics] = useState<Metrics>();
@@ -67,7 +68,8 @@ function Workspace() {
     setData(await api<Dataset>("/datasets", { method: "POST", body }));
   });
   const analyse = () => attempt("Agents are working…", async () => {
-    const body = JSON.stringify({ question, mapping: data!.mapping });
+    const body = JSON.stringify({ question, mapping: data!.mapping,
+      dayfirst: order ? order === "dmy" : null });
     setRun(await api<Run>(`/datasets/${data!.id}/runs`, { method: "POST", body }));
     await loadHistory();
   });
@@ -111,6 +113,13 @@ function Workspace() {
                 ))}</tbody>
               </table>
             </div>
+            <label>Date order
+              <select value={order} onChange={(e) => setOrder(e.target.value)}>
+                <option value="">Detect</option>
+                <option value="dmy">Day / month / year</option>
+                <option value="mdy">Month / day / year</option>
+              </select>
+            </label>
             <input value={question} maxLength={500} onChange={(e) => setQuestion(e.target.value)} />
             <button disabled={!!busy || !question} onClick={analyse}>Run agents</button>
           </>}

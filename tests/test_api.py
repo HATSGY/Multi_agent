@@ -93,3 +93,15 @@ def test_closed_registration_and_zip_limit(client, monkeypatch):
     monkeypatch.setattr("app.core.config.MAX_UNZIPPED_BYTES", 100)
     files = {"file": ("a.xlsx", buffer.getvalue())}
     assert client.post("/datasets", files=files, headers=auth).status_code == 413
+
+
+def test_ambiguous_dates_need_a_choice(client):
+    auth = signin(client, "dana")
+    csv = b"date,sales\n06/01/2026,100\n07/01/2026,50\n"
+    data = client.post("/datasets", files={"file": ("us.csv", csv)}, headers=auth).json()
+    url = f"/datasets/{data['id']}/runs"
+    run = client.post(url, json={}, headers=auth).json()
+    assert run["status"] == "failed" and "date order" in run["error"]
+    run = client.post(url, json={"dayfirst": False}, headers=auth).json()
+    assert run["status"] == "done", run["error"]
+    assert run["result"]["facts"]["REV_PCT"]["raw"] == -50

@@ -22,11 +22,21 @@ def to_number(col: pd.Series) -> pd.Series:
     """Parse money text, reading 1.200,50 style columns correctly."""
     if pd.api.types.is_numeric_dtype(col):
         return col
-    text = col.astype("string").str.replace(MONEY, "", regex=True)
+    raw = col.astype("string")
+    marks = {"rupee": r"(?i)₹|\brs\b|\binr\b", "dollar": r"\$", "euro": "€", "pound": "£"}
+    if sum(bool(raw.str.contains(m, na=False).any()) for m in marks.values()) > 1:
+        raise DataError(f"Column {col.name!r} mixes currencies; convert it to one first")
+    text = raw.str.replace(MONEY, "", regex=True)
+    text = text.str.replace(r"^\((.+)\)$", r"-\1", regex=True)  # (500) means -500
     european = text.str.contains(r",\d{1,2}$|\.\d{3}\.|\.\d{3},", na=False).any()
     english = text.str.contains(r"\.\d{1,2}$|,\d{3},|,\d{3}\.", na=False).any()
     if european and english:
         raise DataError(f"Column {col.name!r} mixes 1,200.50 and 1.200,50 number styles")
+    dotted = text[text.str.contains(".", regex=False, na=False)]
+    if not european and not english and len(dotted) and dotted.str.fullmatch(
+            r"-?[1-9]\d{0,2}\.\d{3}").all():
+        raise DataError(f"Column {col.name!r} is ambiguous: 1.200 could mean 1.2 or 1200. "
+                        "Export it without thousands separators")
     if european:
         text = text.str.replace(".", "", regex=False).str.replace(",", ".", regex=False)
     else:

@@ -1,0 +1,108 @@
+# Project audit (Phase 0)
+
+Audited commit `1266984` on 30 December 2026. "Verified" means it was run; "read" means found by
+reading the code only.
+
+## Verification results
+
+| Check | Result |
+|---|---|
+| `ruff check .` (ruff 0.17.8; the version is not pinned) | Passed |
+| `pytest` on Python 3.11 | 37 passed, 88% line coverage of `app/` (before the fixes below) |
+| `pytest` after the fixes | 47 passed |
+| `python -m evaluation.run` | Offline figures match `evaluation/results.json` |
+| `python evaluate.py` | 30/30 (two-month synthetic cases) |
+| Live Gemini figures in README | **Not reproduced** (no API key) |
+| Alembic on PostgreSQL 16 | upgrade, downgrade, upgrade passed; `alembic check` shows no drift |
+| API on PostgreSQL | register, login, upload, run, metrics passed in rules mode |
+| Frontend `npm ci && npm run build`, `npm audit` | Passed, 0 findings; one 677 kB bundle |
+| `pip-audit -r requirements.txt` | 1 finding: pillow 13.0.0 (CVE-2026-137940), a transitive package |
+| `mypy app` | 4 errors |
+| Docker Compose, CI run, browser click-through | **Not run** |
+
+## Existing architecture
+
+React, nginx, FastAPI, a LangGraph workflow and PostgreSQL. A separate Streamlit view calls the
+same workflow.
+
+`data_engineer -> analyst -> anomaly -> research -> strategist -> reviewer -> writer`, with a
+bounded reviewer-to-strategist loop. All these nodes exist and ran. Only the strategist and
+reviewer call an LLM. There is no separate Manager agent: `app/manager.py` is a keyword filter.
+
+## Implemented features
+
+CSV/XLSX upload, column guessing, cleaning notes, deterministic revenue/profit/mix analysis,
+robust z-score anomalies, backtested forecast, trend, seasonality, correlation, code and LLM
+review, figures written by code, scrypt passwords, expiring JWTs, per-user ownership checks,
+upload and unzip limits, per-agent timing and tokens, Alembic, Docker Compose, CI.
+
+## Critical bugs: silently wrong results (all reproduced)
+
+| Bug | Effect | Status |
+|---|---|---|
+| Ambiguous dates were assumed day-first | A US file compared October with November and showed 0% instead of -50% for June to July | Fixed in API and React |
+| Cost per item was summed as total cost | Profit 4,970 instead of 2,000 | Fixed: heuristic drops profit with a note |
+| Text `1.200` read as 1.2 | Possible 1000x error | Fixed: refused as ambiguous |
+| Semicolon files let pandas parse `1.200` first | Same | Fixed |
+| Mixed currencies were summed | Meaningless totals | Fixed: refused |
+| `(500)` became missing | Negative rows dropped | Fixed |
+| Missing `JWT_SECRET` passed health checks | Login returned 500 | Fixed: startup fails |
+
+Limits of these fixes: the unit-cost rule only checks rows with 5 or more units, so it can miss
+files with small quantities. Numeric columns already typed by Excel or comma CSV are trusted.
+
+## Open correctness and AI reliability problems
+
+- **Reviewer (reproduced):** passes "Cut prices by ten percent", "Halve the discount",
+  "Sales increase there" against a fall, and irrelevant advice that cites a real ID.
+- In rules mode the reviewer only checks the rules' own output.
+- The LLM reviewer uses the same model as the strategist.
+- Malformed Gemini JSON is not retried; non-retryable API errors are. No output token limit,
+  prompt version, or record of why a run fell back to rules.
+- Research returns links only: no stored source records, dates, relevance or deduplication.
+  The React view does not show them.
+- Anomaly detection ignores seasonality and missed every 15% fall in the evaluation.
+
+## Security risks (read)
+
+- No roles or organisations; isolation is per user only.
+- Uploaded files are unencrypted in the database, with no deletion or retention.
+- Rate limiting is per process, in memory, and its keys are never removed (reproduced).
+- Tokens cannot be revoked and are kept in `sessionStorage`.
+- Registration is open by default.
+- The root `Dockerfile` defaults to Streamlit on all interfaces, with no password unless set.
+- Product names and the question reach the LLM; prompt injection is limited, not prevented.
+- No audit log. No HTTPS in the supplied Compose setup.
+- Existing tests cover cross-user access; none cover malicious files, injection or forged tokens.
+
+## Performance and technical debt
+
+- Runs execute inside the HTTP request; a killed process leaves a run `running`.
+- No idempotency, so a repeated request starts a second run. `/runs` is capped at 50, not paged.
+- Files are re-parsed on every run; the row limit applies after the whole file is loaded.
+- `evaluate.py` duplicates part of `evaluation/`. Streamlit duplicates the React UI.
+- The React UI extracts recommendations by splitting the Markdown report.
+- Python dependencies have no lock file for transitive packages.
+- Logs are plain text; there is no tracing.
+
+## Missing against the target specification
+
+Parquet, data-quality score, dataset versions, YoY, customer segmentation, change points,
+human approval, feedback, timeouts per agent, background jobs, organisations and roles, PDF/CSV
+export from the server, OpenTelemetry, readiness endpoint, API versioning, most requested screens
+and documents.
+
+## Roadmap
+
+1. **Reviewer and evidence (Phase 4, brought forward):** structured claims, relevance checks,
+   adversarial tests built from the failures above.
+2. **Core structure (1):** typed agent inputs and outputs, `/api/v1`, settings object, mypy in CI.
+3. **Data and analytics (2):** quality score, Parquet, YoY, seasonal anomaly baseline.
+4. **Orchestration and jobs (3, 5):** background worker, idempotency, timeouts, approval step.
+   A database-backed queue avoids adding Redis until load requires it.
+5. **Organisations, roles, object storage, retention (5, 6).**
+6. **UI screens, tracing, evaluation (7, 8).**
+7. **Deployment and documentation (9, 10).**
+
+Decisions to keep: deterministic numbers, the robust z-score, React, and a small dependency set.
+Kubernetes, Celery and Prometheus are not justified yet.
