@@ -35,7 +35,10 @@ flowchart LR
 ```
 
 Only the Strategist and Reviewer use an LLM. Anomaly and Research failures do not stop a run.
-If Gemini cannot write advice, rules do. If its review is unavailable, advice is withheld.
+Code review rejects typed numbers, claims that contradict the cited figures, unproven causes,
+regions or products named without evidence, and actions unrelated to sales data. It matches
+words, so it cannot judge whether plausible advice is sensible.
+If Gemini cannot write advice, rules do, and the report says why. If its review is unavailable, advice is withheld.
 
 **Stack:** Python 3.11, LangGraph, pandas, Pydantic, FastAPI, SQLAlchemy, Alembic,
 PostgreSQL, React, TypeScript, Recharts, Docker Compose, GitHub Actions.

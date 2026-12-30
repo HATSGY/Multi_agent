@@ -6,14 +6,14 @@ STATE = {"facts": {"A": {"value": "-5"}}, "attempts": 1, "strategy": Strategy(
 
 
 def test_problem_requests_one_rewrite(monkeypatch):
-    monkeypatch.setattr(llm_reviewer, "ask", lambda f, r: (["Unsupported cause"], 10))
+    monkeypatch.setattr(llm_reviewer, "ask", lambda f, r, q: (["Unsupported cause"], 10))
     assert not llm_reviewer.llm_review(STATE)["approved"]
     second = llm_reviewer.llm_review({**STATE, "attempts": 2})
     assert not second["approved"] and second["final"] and "Unsupported cause" in second["review"]
 
 
 def test_failed_review_is_not_claimed(monkeypatch):
-    def fail(facts, recs):
+    def fail(facts, recs, question):
         raise RuntimeError("quota")
 
     monkeypatch.setattr(llm_reviewer, "ask", fail)
