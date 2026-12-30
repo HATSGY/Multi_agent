@@ -12,7 +12,7 @@ from app.core import config
 from app.db.models import User
 from app.db.session import get_db
 
-bearer = OAuth2PasswordBearer(tokenUrl="auth/login")
+bearer = OAuth2PasswordBearer(tokenUrl="v1/auth/login")
 
 
 def hash_password(password: str, salt: bytes | None = None) -> str:

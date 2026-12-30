@@ -32,7 +32,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const saved = token.get();
   if (saved) headers.set("Authorization", `Bearer ${saved}`);
   if (typeof init.body === "string") headers.set("Content-Type", "application/json");
-  const res = await fetch(`/api${path}`, { ...init, headers });
+  const res = await fetch(`/api/v1${path}`, { ...init, headers });
   const data = await res.json().catch(() => null);
   if (res.status === 401 && saved) {
     token.clear();

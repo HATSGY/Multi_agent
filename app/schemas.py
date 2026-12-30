@@ -1,7 +1,26 @@
 """Messages passed between agents."""
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, with_config
+from typing_extensions import TypedDict
+
+
+class Fact(TypedDict):
+    label: str
+    value: str
+    raw: float
+    name: str
+
+
+@with_config(ConfigDict(extra="forbid"))
+class Analytics(TypedDict):
+    monthly: list[dict[str, Any]]
+    trend: str
+    seasonality: str
+    forecast: dict[str, Any] | None
+    regions: list[dict[str, Any]]
+    products: list[dict[str, Any]]
+    correlations: list[str]
 
 
 class QualityReport(BaseModel):

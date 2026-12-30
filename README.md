@@ -60,7 +60,7 @@ python -m pip install -r requirements-dev.txt
 python -m alembic upgrade head          # needs DATABASE_URL and JWT_SECRET
 python -m uvicorn app.api.main:app --reload
 cd frontend && npm ci && npm run dev    # second terminal, Node.js 22+
-python -m pytest && python -m ruff check .
+python -m pytest && python -m ruff check . && python -m mypy
 ```
 
 The earlier Streamlit view still runs: `python -m streamlit run dashboard.py`.
@@ -69,7 +69,10 @@ The earlier Streamlit view still runs: `python -m streamlit run dashboard.py`.
 
 Interactive documentation is at `/docs` on the API (port 8000 in development).
 
-| Method and path | Purpose |
+Paths are served under `/v1` on the API (`/api/v1` through the web proxy). The old unversioned
+paths still work.
+
+| Method and path (after `/v1`) | Purpose |
 |---|---|
 | POST `/auth/register`, `/auth/login` | Account and token |
 | POST `/datasets` | Upload a file |

@@ -2,8 +2,9 @@ import pandas as pd
 import pytest
 
 from app.analysis import OPTIONAL, REQUIRED, DataError, prepare
-from app.graph import build, check
+from app.graph import build
 from app.llm import Recommendation, Strategy
+from app.review_checks import check
 
 MAP = {c: c for c in REQUIRED + OPTIONAL}
 
@@ -39,7 +40,7 @@ def test_missing_column():
 
 def test_retry_limit_withholds(monkeypatch):
     bad = Strategy(recommendations=[Recommendation(action="Cut 9", reason="x", evidence=[])])
-    monkeypatch.setattr("app.graph.rule_strategy", lambda f: bad)
+    monkeypatch.setattr("app.agents.strategist.rule_strategy", lambda f: bad)
     r = run()
     assert r["attempts"] == 3 and not r["approved"] and "NOT APPROVED" in r["report"]
 

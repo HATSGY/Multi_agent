@@ -1,21 +1,19 @@
 import hmac
 import logging
-import os
 
 import streamlit as st
-from dotenv import load_dotenv
 
 from app.adapter import day_first, guess, read_file
 from app.analysis import DataError
+from app.core import config
 from app.graph import build
 from app.ui import cards, header
 
-load_dotenv()
 st.set_page_config(page_title="Ops Crew", page_icon="⚡", layout="wide")
 header()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
-password = os.getenv("APP_PASSWORD")
+password = config.app_password()
 with st.sidebar:
     st.subheader("Workspace")
     if password:

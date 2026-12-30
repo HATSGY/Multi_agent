@@ -5,6 +5,7 @@ and it works on short monthly histories where Isolation Forest would not.
 """
 import pandas as pd
 
+from app.contracts import AnomalyInput, AnomalyOutput
 from app.schemas import Anomaly
 
 MIN_HISTORY = 4
@@ -37,15 +38,15 @@ def find_anomalies(df: pd.DataFrame) -> list[Anomaly]:
     return sorted(found, key=lambda a: -abs(a.score))[:5]
 
 
-def anomaly(state) -> dict:
-    df = state["df"]
+def anomaly(inp: AnomalyInput) -> AnomalyOutput:
+    df = inp.df
     if df["date"].dt.to_period("M").nunique() <= MIN_HISTORY:
-        return {"status": "skipped", "anomalies": []}
+        return AnomalyOutput(status="skipped", anomalies=[])
     found = find_anomalies(df)
-    facts = dict(state["facts"])
+    facts = dict(inp.facts)
     for i, a in enumerate(found, 1):
         facts[f"ANOM{i}"] = {
             "label": f"Unusual revenue ({a.severity}), {a.segment!r}".replace("|", "/"),
             "value": f"{(a.latest - a.typical) / a.typical * 100:+.1f}%",
             "raw": float(a.latest - a.typical), "name": a.segment}
-    return {"facts": facts, "anomalies": found}
+    return AnomalyOutput(facts=facts, anomalies=found)

@@ -28,14 +28,16 @@ def forecast(monthly: pd.Series) -> dict | None:
     start = max(3, len(values) - 12, 12 if len(values) >= 24 else 0)
     actual = values[start:]
     scores = []
+    maes: dict[str, float] = {}
     for name, model in models.items():
         # each prediction sees only earlier months, so nothing leaks from the future
         error = np.array([model(values[:i]) for i in range(start, len(values))]) - actual
         nonzero = actual != 0
         mape = np.mean(np.abs(error[nonzero] / actual[nonzero])) * 100 if nonzero.any() else None
-        scores.append({"model": name, "MAE": float(np.abs(error).mean()),
+        maes[name] = float(np.abs(error).mean())
+        scores.append({"model": name, "MAE": maes[name],
                        "RMSE": float(np.sqrt((error ** 2).mean())),
                        "MAPE %": None if mape is None else float(mape)})
-    best = min(scores, key=lambda s: round(s["MAE"], 2))
-    return {"model": best["model"], "next": max(0.0, float(models[best["model"]](values))),
+    best = min(maes, key=lambda name: round(maes[name], 2))
+    return {"model": best, "next": max(0.0, float(models[best](values))),
             "scores": scores, "tested_months": len(actual)}

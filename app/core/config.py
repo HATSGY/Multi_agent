@@ -1,5 +1,6 @@
 """Settings from the environment or .env."""
 import os
+from dataclasses import dataclass
 
 from dotenv import load_dotenv
 
@@ -24,3 +25,28 @@ def jwt_secret() -> str:
     if len(secret) < 32:
         raise RuntimeError("Set JWT_SECRET to at least 32 random characters")
     return secret
+
+
+@dataclass(frozen=True)
+class LLMSettings:
+    api_key: str
+    model: str
+
+
+def llm() -> LLMSettings | None:
+    """Read at call time, so a changed environment applies. None means rules only."""
+    key, model = os.getenv("GEMINI_API_KEY"), os.getenv("GEMINI_MODEL")
+    return LLMSettings(key, model) if key and model else None
+
+
+def search_key() -> str:
+    return os.getenv("TAVILY_API_KEY", "")
+
+
+def research_market() -> str:
+    return os.getenv("RESEARCH_MARKET", "India")
+
+
+def app_password() -> str:
+    """Optional password for the Streamlit view."""
+    return os.getenv("APP_PASSWORD", "")
