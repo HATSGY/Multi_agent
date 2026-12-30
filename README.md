@@ -88,6 +88,10 @@ Gemini call failed during the run, and recommendation quality was not scored.
 
 Measured before the LLM reviewer was added.
 
+Live check, 3 cases (too few for general conclusions): a single LLM call ranked the right
+driver 3/3 times but gave the exact revenue change 0/3 times (about 3,900 tokens, 3.7 s).
+The workflow got both 3/3, with totals computed in Python (about 1,800 tokens, 8.9 s).
+
 ## Limitations
 
 - Code checks numbers and IDs, and a second Gemini call reviews the wording; it can still miss errors.

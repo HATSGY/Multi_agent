@@ -4,9 +4,9 @@
     "errors": 0,
     "driver": 0.875,
     "numeric": 1.0,
-    "seconds": 0.008,
+    "seconds": 0.018,
     "cost_per_case": null,
-    "total_seconds": 0.6
+    "total_seconds": 1.3
   },
   "multi_agent_rules": {
     "cases": 60,
@@ -14,12 +14,12 @@
     "approved": 1.0,
     "driver": 0.875,
     "numeric": 1.0,
-    "seconds": 0.053,
+    "seconds": 0.084,
     "tokens": 0.0,
     "used_gemini": 0.0,
     "valid_evidence": 1.0,
     "cost_per_case": null,
-    "total_seconds": 3.3
+    "total_seconds": 5.2
   },
   "anomaly_detection": {
     "precision": 0.895,
@@ -31,5 +31,28 @@
       "+60%": 1.0
     },
     "false_alarms": 4
+  },
+  "live_single_llm": {
+    "cases": 3,
+    "errors": 0,
+    "driver": 1.0,
+    "numeric": 0.0,
+    "seconds": 3.683,
+    "tokens": 3887.667,
+    "cost_per_case": null,
+    "total_seconds": 56.1
+  },
+  "live_multi_agent": {
+    "cases": 3,
+    "errors": 0,
+    "approved": 1.0,
+    "driver": 1.0,
+    "numeric": 1.0,
+    "seconds": 8.941,
+    "tokens": 1838.333,
+    "used_gemini": 1.0,
+    "valid_evidence": 1.0,
+    "cost_per_case": null,
+    "total_seconds": 116.8
   }
 }
