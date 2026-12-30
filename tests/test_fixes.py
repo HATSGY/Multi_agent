@@ -4,9 +4,9 @@ import pytest
 from app import analysis
 from app.adapter import adapt, guess
 from app.analysis import DataError, clean, to_number
-from app.graph import check
 from app.llm import Recommendation, Strategy
 from app.llm_reviewer import figures
+from app.review_checks import check
 
 
 def sales(**extra):

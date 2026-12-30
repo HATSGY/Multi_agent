@@ -1,8 +1,9 @@
 """Finds background reading for the falling product. Links only, never proof of cause."""
 import json
 import logging
-import os
 import urllib.request
+
+from app.core import config
 
 log = logging.getLogger("ops")
 
@@ -11,7 +12,7 @@ def search(query: str) -> list[dict]:
     request = urllib.request.Request(
         "https://api.tavily.com/search",
         data=json.dumps({"query": query, "max_results": 3, "search_depth": "basic"}).encode(),
-        headers={"Authorization": f"Bearer {os.environ['TAVILY_API_KEY']}",
+        headers={"Authorization": f"Bearer {config.search_key()}",
                  "Content-Type": "application/json"})
     with urllib.request.urlopen(request, timeout=15) as response:
         return json.load(response).get("results", [])
@@ -25,11 +26,11 @@ def clean(title: str) -> str:
 def research_section(facts: dict) -> list[str]:
     head = ["", "## External reading", ""]
     product = facts.get("PROD1", {}).get("name")
-    if not os.getenv("TAVILY_API_KEY"):
+    if not config.search_key():
         return head + ["Not performed: no search key configured."]
     if not product:
         return head + ["Not performed: no falling product in this view."]
-    market = os.getenv("RESEARCH_MARKET", "India")
+    market = config.research_market()
     try:
         results = search(f"{product} retail demand trends {market}")  # no sales figures sent
     except Exception as e:

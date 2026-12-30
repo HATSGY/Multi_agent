@@ -62,6 +62,16 @@ Still passing code review although they should not (probed): "Fire the sales tea
 "Slash all prices to clear stock", "South is booming, so add stock", "Stop monitoring sales in
 South". In rules mode nothing else catches these.
 
+## Phase 1: core architecture
+
+- One module per agent in `app/agents/`; `app/graph.py` holds orchestration only.
+- `app/contracts.py` types each agent's input and output, validated on every step.
+- All environment variables are read in `app/core/config.py`.
+- API served under `/v1`, with old paths kept. MyPy passes and runs in CI.
+- Verified: 78 tests; reports and traces for 64 runs identical before and after.
+- Not done: API response models are still plain dictionaries; row contents inside analytics
+  tables are not typed.
+
 ## Open correctness and AI reliability problems
 
 - Code review is keyword matching; it does not understand meaning.
@@ -105,7 +115,7 @@ and documents.
 
 1. **Research and evidence (rest of Phase 4):** stored sources with dates, structured claims, a
    measured reviewer evaluation with cases written by someone else.
-2. **Core structure (1):** typed agent inputs and outputs, `/api/v1`, settings object, mypy in CI.
+2. **Core structure (1):** done, see above.
 3. **Data and analytics (2):** quality score, Parquet, YoY, seasonal anomaly baseline.
 4. **Orchestration and jobs (3, 5):** background worker, idempotency, timeouts, approval step.
    A database-backed queue avoids adding Redis until load requires it.

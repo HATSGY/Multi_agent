@@ -74,7 +74,7 @@ def test_metrics_and_failed_run_trace(client, monkeypatch):
     def broken(df, *args):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr("app.graph.analyse", broken)
+    monkeypatch.setattr("app.agents.analyst.analyse", broken)
     failed = client.post(url, json={}, headers=auth).json()
     assert failed["status"] == "failed" and failed["steps"][-1]["status"] == "failed"
     m = client.get("/metrics", headers=auth).json()
@@ -105,3 +105,15 @@ def test_ambiguous_dates_need_a_choice(client):
     run = client.post(url, json={"dayfirst": False}, headers=auth).json()
     assert run["status"] == "done", run["error"]
     assert run["result"]["facts"]["REV_PCT"]["raw"] == -50
+
+
+def test_versioned_routes_and_old_paths(client):
+    auth = signin(client, "vera")
+    assert client.get("/v1/health").status_code == client.get("/health").status_code == 200
+    with open("data/sample.csv", "rb") as f:
+        data = client.post("/v1/datasets", files={"file": ("s.csv", f)}, headers=auth).json()
+    run = client.post(f"/v1/datasets/{data['id']}/runs", json={}, headers=auth).json()
+    assert run["status"] == "done", run["error"]
+    assert client.get(f"/runs/{run['id']}", headers=auth).status_code == 200
+    paths = client.get("/openapi.json").json()["paths"]
+    assert paths and all(p.startswith("/v1/") for p in paths)

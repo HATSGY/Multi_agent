@@ -1,21 +1,21 @@
+"""Orchestration only: order, routing, validation and tracing of the agents."""
 import logging
-import os
-import re
 import time
+from collections.abc import Callable
 from typing import Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from app import contracts as c
+from app.agents.analyst import analyst
 from app.agents.anomaly import anomaly
 from app.agents.data_engineer import data_engineer
-from app.analysis import analyse, clean
-from app.llm import Recommendation, Strategy, gemini_strategy
-from app.llm_reviewer import figures, llm_review
-from app.manager import focus_facts
-from app.research import research_section
-from app.review_checks import ID, check
+from app.agents.research import research
+from app.agents.reviewer import reviewer
+from app.agents.strategist import strategist
+from app.agents.writer import writer
+from app.llm import Strategy
 from app.schemas import AgentStep
-from app.services.analytics import analyse_history, report_lines
 
 MAX_ATTEMPTS = 3
 log = logging.getLogger("ops")
@@ -47,90 +47,8 @@ class State(TypedDict, total=False):
     trace: list[dict]
 
 
-def rule_strategy(facts: dict) -> Strategy:
-    recs = []
-    for key, f in facts.items():
-        if re.fullmatch(r"(REG|PROD)1", key):
-            recs.append(Recommendation(
-                action=f"Investigate the fall in {f['name']}",
-                reason=f"Revenue there changed by {{{key}}}. Check stock, pricing and promotions "
-                       "as possible causes (hypotheses).",
-                evidence=[key]))
-    if not recs:
-        recs.append(Recommendation(action="Keep monitoring", evidence=["REV_CHANGE"],
-                                   reason="No region or product fell. Change: {REV_CHANGE}."))
-    return Strategy(recommendations=recs)
-
-
-def analyst(s: State):
-    focus, facts = focus_facts(s["question"], analyse(s["df"]))
-    return {"facts": facts, "focus": focus, "analytics": analyse_history(s["df"])}
-
-
-def strategist(s: State):
-    attempts = s.get("attempts", 0) + 1
-    tokens = s.get("tokens", 0)
-    fallback = ""
-    if os.getenv("GEMINI_API_KEY") and os.getenv("GEMINI_MODEL"):
-        try:
-            result, used = gemini_strategy(s["question"], s["facts"], s.get("feedback", []))
-            return {"strategy": result, "attempts": attempts, "tokens": tokens + used,
-                    "mode": "Gemini", "fallback": ""}
-        except Exception as e:  # any API or parsing failure falls back to rules
-            fallback = type(e).__name__
-            log.warning("Gemini failed: %s", fallback)
-    return {"strategy": rule_strategy(s["facts"]), "attempts": attempts, "mode": "rules",
-            "fallback": fallback}
-
-
-def research(s: State):
-    lines = research_section(s["facts"])
-    skipped = any("Not performed" in line for line in lines)
-    return {"research": lines, **({"status": "skipped"} if skipped else {})}
-
-
-def reviewer(s: State):
-    analytics = s.get("analytics", {})
-    segments = tuple(str(row[key]) for key in ("region", "product")
-                     for row in analytics.get(f"{key}s", []))
-    errors = check(s["strategy"], s["facts"], segments)
-    if errors:
-        return {"feedback": errors, "approved": False, "review": "failed code checks"}
-    if s["mode"] != "Gemini":
-        return {"feedback": [], "approved": True, "review": "code checks only"}
-    return llm_review(s)
-
-
 def route(s: State) -> str:
     return "writer" if s["approved"] or s.get("final") or s["attempts"] >= MAX_ATTEMPTS else "strategist"
-
-
-def writer(s: State):
-    facts = s["facts"]
-    def fill(t):
-        return ID.sub(lambda m: facts.get(m[1], {}).get("value", "[unverified]"), t)
-    lines = ["# Sales intelligence report", "", f"**Question:** {clean(s['question'])}", ""]
-    if not s["approved"]:
-        lines += ["> **NOT APPROVED:** recommendations failed checks and were withheld.", ""]
-    lines += ["## Measured results", "", "| ID | Measure | Value |", "|---|---|---|"]
-    lines += [f"| {k} | {f['label'].replace('|', '/')} | {f['value']} |" for k, f in facts.items()]
-    lines += ["", "These figures show what changed, not why.", ""]
-    if s["approved"]:
-        lines += ["## Recommendations", ""]
-        for r in s["strategy"].recommendations:
-            lines += [f"- **{clean(fill(r.action)).rstrip('.')}.** {fill(r.reason) or figures(r, facts)} (Evidence: {', '.join(r.evidence)})"]
-    if s.get("anomalies"):
-        lines += ["", "## Anomalies", ""]
-        lines += [f"- {a.severity.upper()} {a.segment.replace('|', '/')}: {a.reason} "
-                  f"(score {a.score})" for a in s["anomalies"]]
-    lines += report_lines(s["analytics"])
-    lines += s.get("research", [])
-    lines += ["", "## Limits", ""]
-    lines += [f"- Review: {s['review']}."]
-    lines += [f"- {n}" for n in s.get("notes", [])]
-    failed = f" (Gemini failed: {s['fallback']})" if s.get("fallback") else ""
-    lines += [f"- Strategy source: {s['mode']}{failed}; attempts: {s['attempts']}."]
-    return {"report": "\n".join(lines)}
 
 
 def describe(name: str, out: dict) -> str:
@@ -152,8 +70,9 @@ def describe(name: str, out: dict) -> str:
     return ""
 
 
-def run_agent(name, fn, optional=False):
-    """Trace each agent. An optional agent may fail without stopping the run."""
+def run_agent(name: str, fn: Callable[[Any], c.Output], contract: type[c.Contract],
+              optional: bool = False):
+    """Validate, run and trace one agent. An optional agent may fail without stopping."""
     def node(s: State):
         start = time.perf_counter()
         before = s.get("tokens", 0)
@@ -168,28 +87,38 @@ def run_agent(name, fn, optional=False):
             return s.get("trace", []) + [step.model_dump()]
 
         try:
-            out = dict(fn(s))
+            inp = contract.model_validate(
+                {k: v for k, v in s.items() if k in contract.model_fields})
+            result = fn(inp)
+            # only what the agent set reaches the shared state
+            out = {k: getattr(result, k) for k in result.model_fields_set if k != "status"}
         except Exception as e:
             trace = record("failed", {}, type(e).__name__)
             if not optional:
-                e.trace = trace  # lets the API save how far the run got
+                setattr(e, "trace", trace)  # lets the API save how far the run got
                 raise
             return {"trace": trace}
-        status = out.pop("status", "done")
-        return {**out, "trace": record(status, out)}
+        return {**out, "trace": record(result.status, out)}
     return node
+
+
+AGENTS: list[tuple[str, Callable[[Any], c.Output], type[c.Contract], bool]] = [
+    ("data_engineer", data_engineer, c.DataEngineerInput, False),
+    ("analyst", analyst, c.AnalystInput, False),
+    ("anomaly", anomaly, c.AnomalyInput, True),
+    ("research", research, c.ResearchInput, True),
+    ("strategist", strategist, c.StrategistInput, False),
+    ("reviewer", reviewer, c.ReviewerInput, False),
+    ("writer", writer, c.WriterInput, False),
+]
 
 
 def build():
     g = StateGraph(State)
-    for name, fn, optional in [
-            ("data_engineer", data_engineer, False), ("analyst", analyst, False),
-            ("anomaly", anomaly, True), ("research", research, True),
-            ("strategist", strategist, False), ("reviewer", reviewer, False),
-            ("writer", writer, False)]:
-        g.add_node(f"{name}_agent", run_agent(name, fn, optional))
-    order = ["data_engineer", "analyst", "anomaly", "research", "strategist", "reviewer"]
-    g.add_edge(START, "data_engineer_agent")
+    for name, fn, contract, optional in AGENTS:
+        g.add_node(f"{name}_agent", run_agent(name, fn, contract, optional))
+    order = [name for name, *_ in AGENTS if name != "writer"]
+    g.add_edge(START, f"{order[0]}_agent")
     for a, b in zip(order, order[1:]):
         g.add_edge(f"{a}_agent", f"{b}_agent")
     g.add_conditional_edges("reviewer_agent", lambda s: f"{route(s)}_agent",

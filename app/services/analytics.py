@@ -2,6 +2,7 @@
 import numpy as np
 import pandas as pd
 
+from app.schemas import Analytics
 from app.services.forecasting import forecast
 
 
@@ -66,7 +67,7 @@ def price_volume_correlation(df: pd.DataFrame) -> list[str]:
     return lines[:5]
 
 
-def analyse_history(df: pd.DataFrame) -> dict:
+def analyse_history(df: pd.DataFrame) -> Analytics:
     monthly = monthly_revenue(df)
     totals = df.groupby(df["date"].dt.to_period("M"))[
         [c for c in ("revenue", "cost") if c in df]].sum()
@@ -79,7 +80,7 @@ def analyse_history(df: pd.DataFrame) -> dict:
             "correlations": price_volume_correlation(df)}
 
 
-def report_lines(a: dict) -> list[str]:
+def report_lines(a: Analytics) -> list[str]:
     lines = ["", "## Trends and forecast", "", f"- {a['trend']}", f"- {a['seasonality']}"]
     f = a["forecast"]
     if f:

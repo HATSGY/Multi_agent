@@ -7,7 +7,7 @@ import zipfile
 from collections import defaultdict
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, UploadFile
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -32,6 +32,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Multi-Agent BI API", lifespan=lifespan)
+router = APIRouter()
 attempts: dict[str, list[float]] = defaultdict(list)  # per process only
 DUMMY_HASH = hash_password("no such user")
 
@@ -57,16 +58,16 @@ def throttle(key: str):
 
 
 def limit(request: Request):
-    throttle(f"ip:{request.client.host}")
+    throttle(f"ip:{request.client.host if request.client else 'unknown'}")
 
 
-@app.get("/health")
+@router.get("/health")
 def health(db=Depends(get_db)):
     db.execute(select(1))
     return {"status": "ok"}
 
 
-@app.post("/auth/register", status_code=201, dependencies=[Depends(limit)])
+@router.post("/auth/register", status_code=201, dependencies=[Depends(limit)])
 def register(body: NewUser, db=Depends(get_db)):
     if not config.ALLOW_REGISTRATION:
         raise HTTPException(403, "Registration is closed")
@@ -79,7 +80,7 @@ def register(body: NewUser, db=Depends(get_db)):
     return {"id": user.id}
 
 
-@app.post("/auth/login", dependencies=[Depends(limit)])
+@router.post("/auth/login", dependencies=[Depends(limit)])
 def login(form: OAuth2PasswordRequestForm = Depends(), db=Depends(get_db)):
     user = db.scalar(select(User).where(User.username == form.username))
     # hash even for unknown names, so timing does not reveal which accounts exist
@@ -89,7 +90,7 @@ def login(form: OAuth2PasswordRequestForm = Depends(), db=Depends(get_db)):
     return {"access_token": make_token(user.id), "token_type": "bearer"}
 
 
-@app.post("/datasets", status_code=201)
+@router.post("/datasets", status_code=201)
 def upload(file: UploadFile, user=Depends(current_user), db=Depends(get_db)):
     throttle(f"upload:{user.id}")
     name = (file.filename or "")[-200:]
@@ -122,7 +123,7 @@ def parse(name: str, content: bytes):
         raise HTTPException(422, "Could not read the file") from None
 
 
-@app.post("/datasets/{dataset_id}/runs", status_code=201)
+@router.post("/datasets/{dataset_id}/runs", status_code=201)
 def start_run(dataset_id: int, body: NewRun, user=Depends(current_user), db=Depends(get_db)):
     throttle(f"run:{user.id}")
     data = db.get(Dataset, dataset_id)
@@ -174,13 +175,13 @@ def show(run: Run, full: bool = True) -> dict:
     return out
 
 
-@app.get("/runs")
+@router.get("/runs")
 def list_runs(user=Depends(current_user), db=Depends(get_db)):
     query = select(Run).where(Run.user_id == user.id).order_by(Run.id.desc()).limit(50)
     return [show(r, full=False) for r in db.scalars(query)]
 
 
-@app.get("/metrics")
+@router.get("/metrics")
 def metrics(user=Depends(current_user), db=Depends(get_db)):
     """Totals for the signed-in user's runs."""
     mine = Run.user_id == user.id
@@ -198,9 +199,13 @@ def metrics(user=Depends(current_user), db=Depends(get_db)):
                         "tokens": int(t)} for a, c, f, s, t in rows]}
 
 
-@app.get("/runs/{run_id}")
+@router.get("/runs/{run_id}")
 def get_run(run_id: int, user=Depends(current_user), db=Depends(get_db)):
     run = db.get(Run, run_id)
     if not run or run.user_id != user.id:
         raise HTTPException(404, "Run not found")
     return show(run)
+
+
+app.include_router(router, prefix="/v1")
+app.include_router(router, include_in_schema=False)  # unversioned paths, kept for old clients

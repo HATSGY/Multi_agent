@@ -14,6 +14,7 @@ jobs:
         with: {python-version: "3.11"}
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
+      - run: mypy
       - run: python make_sample.py && python -m pytest -q
       - run: python -m evaluation.run
   frontend:

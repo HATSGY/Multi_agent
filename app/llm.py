@@ -1,8 +1,9 @@
 import json
-import os
 import time
 
 from pydantic import BaseModel, ValidationError
+
+from app.core import config
 
 
 class Recommendation(BaseModel):
@@ -40,12 +41,15 @@ def call_gemini(prompt: str, schema: type[BaseModel], tries: int = 3) -> tuple[s
     from google import genai
     from google.genai import types
 
-    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"],
+    settings = config.llm()
+    if not settings:
+        raise RuntimeError("Set GEMINI_API_KEY and GEMINI_MODEL")
+    client = genai.Client(api_key=settings.api_key,
                           http_options=types.HttpOptions(timeout=30_000))
     for attempt in range(tries):
         try:
             response = client.models.generate_content(
-                model=os.environ["GEMINI_MODEL"], contents=prompt,
+                model=settings.model, contents=prompt,
                 config=types.GenerateContentConfig(response_mime_type="application/json",
                                                    response_schema=schema))
             usage = response.usage_metadata
