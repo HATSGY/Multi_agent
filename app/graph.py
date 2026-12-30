@@ -105,7 +105,8 @@ def check(strategy: Strategy, facts: dict) -> list[str]:
         if (re.search(r"\b(because|due to|caused by|driven by|as a result of)\b", claim)
                 and not re.search(r"\b(may|might|could|possibl\w*|hypothes\w*)\b", claim)):
             errors.append(f"Recommendation {i}: states an unproven cause as fact")
-        if re.search(r"\d", bare):
+        words = r"twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|lakh"
+        if re.search(rf"\d|\b({words}|million|crore|billion)s?\b", bare, re.I):
             errors.append(f"Recommendation {i}: contains a typed number")
     return errors
 

@@ -1,5 +1,7 @@
-import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip,
-  XAxis, YAxis } from "recharts";
+import {
+  Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip,
+  XAxis, YAxis
+} from "recharts";
 import { Run } from "./api";
 
 const KPIS = ["REV_CUR", "REV_CHANGE", "REV_PCT", "PROFIT_CUR"];
@@ -10,7 +12,7 @@ export default function Results({ run }: { run: Run }) {
   const monthly = r.analytics.monthly ?? [];
   // the report is Markdown: show just the recommendations section as text
   const advice = r.report.split("## Recommendations")[1]?.split("\n## ")[0]
-    .replace(/\*\*/g, "").trim().split("\n") ?? [];
+    .replace(/\*\*|^- /gm, "").trim().split("\n") ?? [];
 
   function download() {
     const link = document.createElement("a");
