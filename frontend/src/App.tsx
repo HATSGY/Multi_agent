@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
-import { api, Dataset, Run, RunSummary, token } from "./api";
+import { api, Dataset, Metrics, Run, RunSummary, token } from "./api";
+import Performance from "./Performance";
 import Results from "./Results";
 
 function Login({ onDone }: { onDone: () => void }) {
@@ -38,9 +39,13 @@ function Workspace() {
   const [run, setRun] = useState<Run>();
   const [history, setHistory] = useState<RunSummary[]>([]);
   const [busy, setBusy] = useState("");
+  const [metrics, setMetrics] = useState<Metrics>();
   const [error, setError] = useState("");
 
-  const loadHistory = () => api<RunSummary[]>("/runs").then(setHistory);
+  const loadHistory = async () => {
+    setHistory(await api<RunSummary[]>("/runs"));
+    setMetrics(await api<Metrics>("/metrics"));
+  };
 
   async function attempt(label: string, work: () => Promise<void>) {
     setBusy(label);
@@ -113,6 +118,7 @@ function Workspace() {
           {error && <p className="error">{error}</p>}
         </section>
         {run && <Results run={run} />}
+        {metrics && metrics.runs > 0 && <Performance m={metrics} />}
       </main>
     </div>
   );

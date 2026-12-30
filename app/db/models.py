@@ -50,3 +50,5 @@ class AgentStep(Base):
     status: Mapped[str] = mapped_column(String(20))
     seconds: Mapped[float]
     error: Mapped[str] = mapped_column(String(100), default="")
+    tokens: Mapped[int] = mapped_column(default=0, server_default="0")
+    detail: Mapped[str] = mapped_column(String(1000), default="", server_default="")

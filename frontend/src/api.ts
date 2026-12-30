@@ -4,7 +4,9 @@ export type Dataset = { id: number; rows: number; columns: string[]; mapping: Fi
 export type RunSummary = { id: number; question: string; status: string; error: string;
   tokens: number; created_at: string };
 export type Run = RunSummary & {
-  steps: { agent: string; status: string; seconds: number; error: string }[];
+  cost: number | null;
+  steps: { agent: string; status: string; seconds: number; error: string; tokens: number;
+    detail: string }[];
   result: null | {
     report: string; approved: boolean; review: string; mode: string;
     facts: Record<string, { label: string; value: string }>;
@@ -15,6 +17,9 @@ export type Run = RunSummary & {
       regions: { region: string; revenue: number; change: number }[] };
   };
 };
+
+export type Metrics = { runs: number; succeeded: number; tokens: number; cost: number | null;
+  agents: { agent: string; calls: number; failed: number; avg_seconds: number; tokens: number }[] };
 
 export const token = {
   get: () => sessionStorage.getItem("token"),

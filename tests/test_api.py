@@ -60,3 +60,20 @@ def test_auth_and_upload_limits(client, monkeypatch):
     codes = [client.post("/auth/login", data={"username": "carol", "password": "bad"})
              .status_code for _ in range(12)]
     assert codes[-1] == 429
+
+
+def test_metrics_and_failed_run_trace(client, monkeypatch):
+    auth = signin(client, "dana")
+    data = upload(client, auth).json()
+    url = f"/datasets/{data['id']}/runs"
+    assert client.post(url, json={}, headers=auth).json()["steps"][1]["detail"]
+
+    def broken(df, *args):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("app.graph.analyse", broken)
+    failed = client.post(url, json={}, headers=auth).json()
+    assert failed["status"] == "failed" and failed["steps"][-1]["status"] == "failed"
+    m = client.get("/metrics", headers=auth).json()
+    assert m["runs"] == 2 and m["succeeded"] == 1 and m["cost"] is None
+    assert next(a for a in m["agents"] if a["agent"] == "analyst")["failed"] == 1

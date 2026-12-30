@@ -24,3 +24,5 @@ class AgentStep(BaseModel):
     status: Literal["done", "skipped", "failed"]
     seconds: float
     error: str = ""
+    tokens: int = 0
+    detail: str = ""

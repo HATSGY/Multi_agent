@@ -40,3 +40,9 @@ def test_false_claim_rejected():
     bad = Recommendation(action="Celebrate", evidence=["A"],
                          reason="Sales doubled because a competitor closed")
     assert len(check(Strategy(recommendations=[bad]), {"A": {"raw": -20}})) == 2
+
+
+def test_spelled_out_number_rejected():
+    bad = Recommendation(action="Examine the mix", reason="It changed by fifty-four thousand",
+                         evidence=["A"])
+    assert check(Strategy(recommendations=[bad]), {"A": {"raw": 1}})

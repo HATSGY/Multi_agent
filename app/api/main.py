@@ -8,7 +8,7 @@ from collections import defaultdict
 from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.adapter import day_first, guess, read_file
@@ -19,6 +19,7 @@ from app.db.models import AgentStep, Dataset, Run, User
 from app.db.session import get_db
 from app.graph import build
 
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("api")
 app = FastAPI(title="Multi-Agent BI API")
 attempts: dict[str, list[float]] = defaultdict(list)  # per process only
@@ -120,7 +121,9 @@ def start_run(dataset_id: int, body: NewRun, user=Depends(current_user), db=Depe
         run.steps = [AgentStep(**step) for step in out["trace"]]
     except DataError as e:
         run.status, run.error = "failed", str(e)[:500]
+        run.steps = [AgentStep(**step) for step in getattr(e, "trace", [])]
     except Exception as e:
+        run.steps = [AgentStep(**step) for step in getattr(e, "trace", [])]
         log.exception("Run %s failed", run.id)
         run.status, run.error = "failed", type(e).__name__
     db.commit()
@@ -130,11 +133,12 @@ def start_run(dataset_id: int, body: NewRun, user=Depends(current_user), db=Depe
 def show(run: Run, full: bool = True) -> dict:
     out = {"id": run.id, "dataset_id": run.dataset_id, "question": run.question,
            "status": run.status, "error": run.error, "tokens": run.tokens,
+           "cost": config.cost(run.tokens),
            "created_at": run.created_at}
     if full:
         out["result"] = run.result
-        out["steps"] = [{"agent": s.agent, "status": s.status, "seconds": s.seconds,
-                         "error": s.error} for s in run.steps]
+        keys = ("agent", "status", "seconds", "error", "tokens", "detail")
+        out["steps"] = [{k: getattr(s, k) for k in keys} for s in run.steps]
     return out
 
 
@@ -142,6 +146,24 @@ def show(run: Run, full: bool = True) -> dict:
 def list_runs(user=Depends(current_user), db=Depends(get_db)):
     query = select(Run).where(Run.user_id == user.id).order_by(Run.id.desc()).limit(50)
     return [show(r, full=False) for r in db.scalars(query)]
+
+
+@app.get("/metrics")
+def metrics(user=Depends(current_user), db=Depends(get_db)):
+    """Totals for the signed-in user's runs."""
+    mine = Run.user_id == user.id
+    total, done, tokens = db.execute(select(
+        func.count(Run.id), func.count(Run.id).filter(Run.status == "done"),
+        func.coalesce(func.sum(Run.tokens), 0)).where(mine)).one()
+    rows = db.execute(select(
+        AgentStep.agent, func.count(AgentStep.id),
+        func.count(AgentStep.id).filter(AgentStep.status == "failed"),
+        func.avg(AgentStep.seconds), func.sum(AgentStep.tokens))
+        .join(Run, Run.id == AgentStep.run_id).where(mine)
+        .group_by(AgentStep.agent).order_by(func.min(AgentStep.id)))
+    return {"runs": total, "succeeded": done, "tokens": tokens, "cost": config.cost(tokens),
+            "agents": [{"agent": a, "calls": c, "failed": f, "avg_seconds": round(float(s), 3),
+                        "tokens": int(t)} for a, c, f, s, t in rows]}
 
 
 @app.get("/runs/{run_id}")

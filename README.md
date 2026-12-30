@@ -125,3 +125,9 @@ npm run dev
 ```
 
 Open http://localhost:5173. The dev server forwards `/api` to the API on port 8000.
+
+## Observability
+
+Each run stores every agent step: status, time, tokens, what it contributed and, for the
+Reviewer, why a draft was rejected. `GET /metrics` totals them per user. Cost is an estimate
+from one blended price, `LLM_COST_PER_MILLION_TOKENS`; input and output are not separated.

@@ -151,22 +151,48 @@ def writer(s: State):
     return {"report": "\n".join(lines)}
 
 
+def describe(name: str, out: dict) -> str:
+    """One line on what an agent contributed."""
+    if name == "data_engineer" and "df" in out:
+        return f"{len(out['df'])} clean rows, {len(out['notes'])} notes"
+    if name == "analyst":
+        return f"{len(out['facts'])} measured facts"
+    if name == "anomaly":
+        return f"{len(out.get('anomalies', []))} anomalies"
+    if name == "strategist" and "strategy" in out:
+        return f"{len(out['strategy'].recommendations)} recommendations ({out.get('mode', '')})"
+    if name == "reviewer":
+        reasons = "; ".join(out.get("feedback") or [])
+        verdict = "approved" if out.get("approved") else "rejected"
+        return f"{verdict}: {reasons}" if reasons else f"{verdict}: {out.get('review', '')}"
+    return ""
+
+
 def run_agent(name, fn, optional=False):
     """Trace each agent. An optional agent may fail without stopping the run."""
     def node(s: State):
         start = time.perf_counter()
-        status, error = "done", ""
+        before = s.get("tokens", 0)
+
+        def record(status, out, error=""):
+            step = AgentStep(
+                agent=name, status=status, error=error[:100],
+                seconds=round(time.perf_counter() - start, 3),
+                tokens=max(0, out.get("tokens", before) - before),
+                detail=("" if status == "failed" else describe(name, out))[:1000])
+            log.info("agent_step %s", step.model_dump_json(exclude={"detail"}))
+            return s.get("trace", []) + [step.model_dump()]
+
         try:
             out = dict(fn(s))
-            status = out.pop("status", "done")
         except Exception as e:
+            trace = record("failed", {}, type(e).__name__)
             if not optional:
+                e.trace = trace  # lets the API save how far the run got
                 raise
-            log.warning("%s failed: %s", name, type(e).__name__)
-            out, status, error = {}, "failed", type(e).__name__
-        step = AgentStep(agent=name, status=status, error=error,
-                         seconds=round(time.perf_counter() - start, 3))
-        return {**out, "trace": s.get("trace", []) + [step.model_dump()]}
+            return {"trace": trace}
+        status = out.pop("status", "done")
+        return {**out, "trace": record(status, out)}
     return node
 
 

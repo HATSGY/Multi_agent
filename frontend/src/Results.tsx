@@ -8,7 +8,12 @@ const KPIS = ["REV_CUR", "REV_CHANGE", "REV_PCT", "PROFIT_CUR"];
 
 export default function Results({ run }: { run: Run }) {
   const r = run.result;
-  if (!r) return <section className="card error">Run {run.status}: {run.error}</section>;
+  if (!r) return (
+    <section className="card error">
+      <p>Run {run.status}: {run.error}</p>
+      {run.steps.map((s, i) => <p key={i}>{s.agent} · {s.status} {s.error}</p>)}
+    </section>
+  );
   const monthly = r.analytics.monthly ?? [];
   // the report is Markdown: show just the recommendations section as text
   const advice = r.report.split("## Recommendations")[1]?.split("\n## ")[0]
@@ -75,9 +80,11 @@ export default function Results({ run }: { run: Run }) {
         <h2>Agent timeline</h2>
         {run.steps.map((s, i) => (
           <p key={i}><span className={s.status === "failed" ? "error" : "ok"}>●</span>{" "}
-            {s.agent.replace("_", " ")} · {s.status} · {s.seconds.toFixed(2)}s {s.error}</p>
+            {s.agent.replace("_", " ")} · {s.status} · {s.seconds.toFixed(2)}s
+            {s.tokens > 0 && ` · ${s.tokens} tokens`} {s.error}
+            {s.detail && <small> — {s.detail}</small>}</p>
         ))}
-        <p>{run.tokens} tokens</p>
+        <p>{run.tokens} tokens{run.cost != null && ` · about $${run.cost.toFixed(4)}`}</p>
       </section>
       <div className="no-print">
         <button onClick={() => window.print()}>Print / save as PDF</button>{" "}
