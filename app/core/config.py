@@ -50,3 +50,14 @@ def research_market() -> str:
 def app_password() -> str:
     """Optional password for the Streamlit view."""
     return os.getenv("APP_PASSWORD", "")
+
+
+def agent_timeout() -> float:
+    """Longest one agent may take. The default leaves room for the LLM retries."""
+    seconds = float(os.getenv("AGENT_TIMEOUT_SECONDS") or 240)
+    if not seconds > 0:
+        raise RuntimeError("AGENT_TIMEOUT_SECONDS must be above zero")
+    return seconds
+
+
+STALE_RUN_SECONDS = 3600  # a run still "running" after this was interrupted

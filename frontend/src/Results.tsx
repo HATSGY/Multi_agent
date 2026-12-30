@@ -2,11 +2,16 @@ import {
   Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip,
   XAxis, YAxis
 } from "recharts";
+import { useState } from "react";
 import { Run } from "./api";
 
 const KPIS = ["REV_CUR", "REV_CHANGE", "REV_PCT", "PROFIT_CUR"];
 
-export default function Results({ run }: { run: Run }) {
+type Props = { run: Run; busy: boolean;
+  onDecide: (decision: "approved" | "rejected", comment: string) => void };
+
+export default function Results({ run, busy, onDecide }: Props) {
+  const [comment, setComment] = useState("");
   const r = run.result;
   if (!r) return (
     <section className="card error">
@@ -95,6 +100,18 @@ export default function Results({ run }: { run: Run }) {
         <p><span className={r.approved ? "ok" : "error"}>{r.approved ? "Passed review" : "Not approved"}</span>
           {" "}· {r.mode} · {r.review}</p>
         {advice.map((line, i) => <p key={i}>{line}</p>)}
+        {run.decision === "pending" && <div className="no-print">
+          <p>Review the evidence, then record your decision. It cannot be changed.</p>
+          <input placeholder="Comment (optional)" maxLength={500} value={comment}
+            onChange={(e) => setComment(e.target.value)} />
+          <button disabled={busy} onClick={() => onDecide("approved", comment)}>Approve</button>
+          <button disabled={busy} className="ghost"
+            onClick={() => onDecide("rejected", comment)}>Reject</button>
+        </div>}
+        {(run.decision === "approved" || run.decision === "rejected") &&
+          <p className={run.decision === "approved" ? "ok" : "error"}>
+            {run.decision === "approved" ? "Approved" : "Rejected"} by you
+            {run.decision_comment && `: ${run.decision_comment}`}</p>}
         <h3>Evidence</h3>
         <table><tbody>{Object.entries(r.facts).map(([id, f]) => (
           <tr key={id}><td>{id}</td><td>{f.label}</td><td>{f.value}</td></tr>
