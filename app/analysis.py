@@ -1,4 +1,6 @@
 """Deterministic analysis. Every number in a report comes from here."""
+import re
+
 import pandas as pd
 
 REQUIRED = ["date", "region", "product", "units", "revenue"]
@@ -9,6 +11,11 @@ MONEY = r"(?i)rs\.?|inr|[₹$€£\s]"
 
 class DataError(ValueError):
     pass
+
+
+def clean(text: str) -> str:
+    """Strip characters that could form links, images or HTML in a report."""
+    return " ".join(re.sub(r"[\[\]<>`]", "", text).split())
 
 
 def to_number(col: pd.Series) -> pd.Series:
@@ -43,6 +50,8 @@ def prepare(raw: pd.DataFrame, mapping: dict[str, str],
     for c in ("units", "revenue", "cost"):
         if c in df:
             df[c] = to_number(df[c])
+    for c in ("region", "product"):
+        df[c] = df[c].map(lambda v: clean(str(v))[:60] or None, na_action="ignore")
     before = len(df)
     if "cost" in df and df["cost"].isna().any():
         notes.append(f"{int(df['cost'].isna().sum())} rows have no cost; profit is not reported.")

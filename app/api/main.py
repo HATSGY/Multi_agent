@@ -3,6 +3,7 @@ import io
 import json
 import logging
 import time
+import zipfile
 from collections import defaultdict
 
 from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile
@@ -23,6 +24,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 log = logging.getLogger("api")
 app = FastAPI(title="Multi-Agent BI API")
 attempts: dict[str, list[float]] = defaultdict(list)  # per process only
+DUMMY_HASH = hash_password("no such user")
 
 
 class NewUser(BaseModel):
@@ -35,13 +37,17 @@ class NewRun(BaseModel):
     mapping: dict[str, str | None] | None = None
 
 
-def limit(request: Request):
-    """At most 10 sign-in or sign-up calls a minute from one address."""
-    key, cutoff = request.client.host, time.time() - 60
+def throttle(key: str):
+    """At most 10 calls a minute for one key."""
+    cutoff = time.time() - 60
     attempts[key] = [t for t in attempts[key] if t > cutoff]
     if len(attempts[key]) >= 10:
         raise HTTPException(429, "Too many attempts; wait a minute")
     attempts[key].append(time.time())
+
+
+def limit(request: Request):
+    throttle(f"ip:{request.client.host}")
 
 
 @app.get("/health")
@@ -52,6 +58,8 @@ def health(db=Depends(get_db)):
 
 @app.post("/auth/register", status_code=201, dependencies=[Depends(limit)])
 def register(body: NewUser, db=Depends(get_db)):
+    if not config.ALLOW_REGISTRATION:
+        raise HTTPException(403, "Registration is closed")
     user = User(username=body.username, password_hash=hash_password(body.password))
     db.add(user)
     try:
@@ -64,13 +72,16 @@ def register(body: NewUser, db=Depends(get_db)):
 @app.post("/auth/login", dependencies=[Depends(limit)])
 def login(form: OAuth2PasswordRequestForm = Depends(), db=Depends(get_db)):
     user = db.scalar(select(User).where(User.username == form.username))
-    if not user or not verify(form.password, user.password_hash):
+    # hash even for unknown names, so timing does not reveal which accounts exist
+    stored = user.password_hash if user else DUMMY_HASH
+    if not verify(form.password, stored) or not user:
         raise HTTPException(401, "Wrong username or password")
     return {"access_token": make_token(user.id), "token_type": "bearer"}
 
 
 @app.post("/datasets", status_code=201)
 def upload(file: UploadFile, user=Depends(current_user), db=Depends(get_db)):
+    throttle(f"upload:{user.id}")
     name = (file.filename or "")[-200:]
     if not name.lower().endswith((".csv", ".xlsx")):
         raise HTTPException(415, "Upload a .csv or .xlsx file")
@@ -87,6 +98,10 @@ def upload(file: UploadFile, user=Depends(current_user), db=Depends(get_db)):
 
 
 def parse(name: str, content: bytes):
+    if name.lower().endswith(".xlsx") and zipfile.is_zipfile(io.BytesIO(content)):
+        with zipfile.ZipFile(io.BytesIO(content)) as z:  # a small file can unpack to gigabytes
+            if sum(i.file_size for i in z.infolist()) > config.MAX_UNZIPPED_BYTES:
+                raise HTTPException(413, "Workbook is too large when unpacked")
     buffer = io.BytesIO(content)
     buffer.name = name
     try:
@@ -99,6 +114,7 @@ def parse(name: str, content: bytes):
 
 @app.post("/datasets/{dataset_id}/runs", status_code=201)
 def start_run(dataset_id: int, body: NewRun, user=Depends(current_user), db=Depends(get_db)):
+    throttle(f"run:{user.id}")
     data = db.get(Dataset, dataset_id)
     if not data or data.user_id != user.id:
         raise HTTPException(404, "Dataset not found")

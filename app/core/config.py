@@ -15,6 +15,9 @@ COST_PER_MILLION = float(os.getenv("LLM_COST_PER_MILLION_TOKENS") or 0)
 def cost(tokens: int) -> float | None:
     return round(tokens * COST_PER_MILLION / 1_000_000, 6) if COST_PER_MILLION else None
 
+ALLOW_REGISTRATION = os.getenv("ALLOW_REGISTRATION", "true").lower() == "true"
+MAX_UNZIPPED_BYTES = 200 * 1024 * 1024
+
 
 def jwt_secret() -> str:
     secret = os.getenv("JWT_SECRET", "")

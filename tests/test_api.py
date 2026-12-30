@@ -1,3 +1,6 @@
+import io
+import zipfile
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -77,3 +80,16 @@ def test_metrics_and_failed_run_trace(client, monkeypatch):
     m = client.get("/metrics", headers=auth).json()
     assert m["runs"] == 2 and m["succeeded"] == 1 and m["cost"] is None
     assert next(a for a in m["agents"] if a["agent"] == "analyst")["failed"] == 1
+
+
+def test_closed_registration_and_zip_limit(client, monkeypatch):
+    auth = signin(client, "erin")
+    monkeypatch.setattr("app.core.config.ALLOW_REGISTRATION", False)
+    body = {"username": "mallory", "password": "password123"}
+    assert client.post("/auth/register", json=body).status_code == 403
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("big.xml", "0" * 1000)
+    monkeypatch.setattr("app.core.config.MAX_UNZIPPED_BYTES", 100)
+    files = {"file": ("a.xlsx", buffer.getvalue())}
+    assert client.post("/datasets", files=files, headers=auth).status_code == 413

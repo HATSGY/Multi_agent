@@ -8,7 +8,7 @@ from langgraph.graph import END, START, StateGraph
 
 from app.agents.anomaly import anomaly
 from app.agents.data_engineer import data_engineer
-from app.analysis import analyse
+from app.analysis import analyse, clean
 from app.llm import Recommendation, Strategy, gemini_strategy
 from app.llm_reviewer import figures, llm_review
 from app.manager import focus_facts
@@ -130,7 +130,7 @@ def writer(s: State):
     facts = s["facts"]
     def fill(t):
         return ID.sub(lambda m: facts.get(m[1], {}).get("value", "[unverified]"), t)
-    lines = ["# Sales intelligence report", "", f"**Question:** {s['question']}", ""]
+    lines = ["# Sales intelligence report", "", f"**Question:** {clean(s['question'])}", ""]
     if not s["approved"]:
         lines += ["> **NOT APPROVED:** recommendations failed checks and were withheld.", ""]
     lines += ["## Measured results", "", "| ID | Measure | Value |", "|---|---|---|"]
@@ -139,7 +139,7 @@ def writer(s: State):
     if s["approved"]:
         lines += ["## Recommendations", ""]
         for r in s["strategy"].recommendations:
-            lines += [f"- **{fill(r.action).rstrip('.')}.** {fill(r.reason) or figures(r, facts)} (Evidence: {', '.join(r.evidence)})"]
+            lines += [f"- **{clean(fill(r.action)).rstrip('.')}.** {fill(r.reason) or figures(r, facts)} (Evidence: {', '.join(r.evidence)})"]
     if s.get("anomalies"):
         lines += ["", "## Anomalies", ""]
         lines += [f"- {a.severity.upper()} {a.segment.replace('|', '/')}: {a.reason} "

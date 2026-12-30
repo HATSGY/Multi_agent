@@ -3,7 +3,7 @@ import pytest
 
 from app import analysis
 from app.adapter import adapt, guess
-from app.analysis import DataError, to_number
+from app.analysis import DataError, clean, to_number
 from app.graph import check
 from app.llm import Recommendation, Strategy
 from app.llm_reviewer import figures
@@ -54,3 +54,7 @@ def test_figures_come_from_labels(monkeypatch):
     rec = Recommendation(action="Check unit sales", evidence=["VOLUME"])
     assert check(Strategy(recommendations=[rec]), facts) == []
     assert figures(rec, facts) == "Effect of units sold: -126,000.00"
+
+
+def test_names_cannot_inject_markdown():
+    assert clean("![x](https://evil.example/p.png) <b>") == "!x(https://evil.example/p.png) b"

@@ -1,140 +1,83 @@
-# Ops Crew: why did sales change?
+# Multi-Agent Business Intelligence Operations Crew
 
 ![ci](https://github.com/HATSGY/Multi_agent/actions/workflows/ci.yml/badge.svg)
 
-Upload retail sales data and get a report on what changed between the last two complete
-months, with recommendations to investigate. Python does the calculations. Gemini writes
-the recommendations.
+**Problem:** sales moved, and someone has to work out where and by how much before deciding
+what to check. Upload sales data and get measured changes, anomalies, a forecast and reviewed
+suggestions on what to investigate. Python does every calculation; the LLM only words advice.
 
-**Status:** six agents in one LangGraph workflow. It is not production ready.
+![Dashboard, rule-based mode](docs/dashboard.png)
 
-## Analytics
+## Features
 
-- **Forecast:** one month ahead. Last value, 3-month average, linear trend and (with 24+ months) same month last year are compared by rolling-origin backtest (MAE, RMSE, MAPE).
-- **Trend:** slope of the last 12 months. **Seasonality:** needs 24 months.
-- **Correlation:** price changes against unit changes per product, at least 8 changes.
+- CSV and Excel upload with column mapping and cleaning notes
+- Revenue, profit, volume, mix and price breakdown; regional and product views
+- Anomaly detection, one-month forecast with backtest, trend, seasonality and correlation
+- Reviewed recommendations with evidence IDs; figures are written by code
+- React dashboard, REST API, run history and per-agent time and token tracking
 
-## How it works
+## Architecture
+
+```mermaid
+flowchart LR
+    UI[React] --> API[FastAPI] --> O[LangGraph workflow]
+    API --> DB[(PostgreSQL)]
+    O -.-> G[Gemini]
+    O -.-> T[Tavily, optional]
+```
 
 ```mermaid
 flowchart LR
     D[Data Engineer] --> A[Business Analyst] --> N[Anomaly] --> R[Research]
     R --> S[Strategist] --> V[Reviewer]
-    V -- rewrite --> S
+    V -- rewrite once --> S
     V --> W[Report]
 ```
 
-Only the Strategist and Reviewer use Gemini. Research uses Tavily when configured.
-The Reviewer fails closed: unresolved or unavailable reviews withhold recommendations.
+Only the Strategist and Reviewer use an LLM. Anomaly and Research failures do not stop a run.
+If Gemini cannot write advice, rules do. If its review is unavailable, advice is withheld.
 
-- **Numbers:** each computed value has an ID. The strategist cites IDs and code fills in
-  the values. Typed digits and unknown IDs are rejected.
-- **Failures:** if Gemini is unavailable, a rule-based strategist is used. The report
-  states which source was used.
-- **Privacy:** raw rows are not sent by the dashboard. Your question, summary figures and
-  product and region names are sent to Gemini. The evaluation baseline sends its
-  synthetic rows.
+**Stack:** Python 3.11, LangGraph, pandas, Pydantic, FastAPI, SQLAlchemy, Alembic,
+PostgreSQL, React, TypeScript, Recharts, Docker Compose, GitHub Actions.
 
-## Quick start
-
-Requires Python 3.11 or newer.
+## Quick start (Docker)
 
 ```bash
-python -m pip install -r requirements.txt
-python make_sample.py
-python -m streamlit run dashboard.py
+cp .env.example .env    # set POSTGRES_PASSWORD (letters and digits) and JWT_SECRET
+docker compose up -d --build --wait
 ```
 
-Upload `data/sample.csv`. It contains a planted fall in Kettle sales in the South region.
+Open http://localhost:8080 (change with `WEB_PORT`), create an account and upload
+`data/sample.csv`. Gemini needs `GEMINI_API_KEY` and `GEMINI_MODEL`.
 
-## Configuration
-
-Optional. Create a `.env` file (never commit it):
-
-```
-GEMINI_API_KEY=
-GEMINI_MODEL=
-APP_PASSWORD=
-```
-
-Without a key and model, the app uses the rule-based strategist. `APP_PASSWORD` adds a
-shared password to the dashboard.
-
-## Input data
-
-Required columns (you map your own names in the app): `date`, `region`, `product`,
-`units`, `revenue`. `cost` is optional and enables profit figures.
-
-## Testing and evaluation
+## Development
 
 ```bash
-python -m pip install ruff
-python -m ruff check .
-python -m pytest
-python evaluate.py 3     # uses Gemini quota if configured
-```
-
-One early run on 3 small synthetic cases:
-
-| | Pipeline | Single LLM call |
-|---|---|---|
-| Correct answers | 9/9 | 9/9 |
-| Time (seconds) | 208 | 66 |
-| Tokens | 8,167 | 6,671 |
-
-Both were equally accurate, and the single call was faster and used fewer tokens. This
-is not a like-for-like comparison: the pipeline also writes recommendations. At least one
-Gemini call failed during the run, and recommendation quality was not scored.
-
-Measured before the LLM reviewer was added.
-
-Live check, 3 cases (too few for general conclusions): a single LLM call ranked the right
-driver 3/3 times but gave the exact revenue change 0/3 times (about 3,900 tokens, 3.7 s).
-The workflow got both 3/3, with totals computed in Python (about 1,800 tokens, 8.9 s).
-
-## Limitations
-
-- Code checks numbers and IDs, and a second Gemini call reviews the wording; it can still miss errors.
-- Only the last two complete months are compared.
-- A keyword router chooses which results to show based on the question.
-- Research returns unverified links only. No API, database, user accounts or PDF export.
-- Free-tier Gemini quotas can be exhausted quickly.
-- The Docker image has not been verified.
-
-## Roadmap
-
-1. Evidence extraction for research sources
-2. Verified Docker deployment and hosted demo
-
-## REST API
-
-Set `DATABASE_URL` and `JWT_SECRET` in `.env` (see `.env.example`), then:
-
-```bash
-python -m alembic upgrade head
+python -m pip install -r requirements-dev.txt
+python -m alembic upgrade head          # needs DATABASE_URL and JWT_SECRET
 python -m uvicorn app.api.main:app --reload
+cd frontend && npm ci && npm run dev    # second terminal, Node.js 22+
+python -m pytest && python -m ruff check .
 ```
 
-Interactive docs: http://127.0.0.1:8000/docs. For local development only: registration is
-open, the login limit is per process, and runs execute inside the request.
+The earlier Streamlit view still runs: `python -m streamlit run dashboard.py`.
 
-## React dashboard
+## API
 
-Needs Node.js 22+. With the API running, in a second terminal:
+Interactive documentation is at `/docs` on the API (port 8000 in development).
 
-```bash
-cd frontend
-npm ci
-npm run dev
-```
+| Method and path | Purpose |
+|---|---|
+| POST `/auth/register`, `/auth/login` | Account and token |
+| POST `/datasets` | Upload a file |
+| POST `/datasets/{id}/runs` | Run the agents |
+| GET `/runs`, `/runs/{id}` | History and results |
+| GET `/metrics`, `/health` | Performance and health |
 
-Open http://localhost:5173. The dev server forwards `/api` to the API on port 8000.
+## Example output
 
-## Observability
-
-Each run stores every agent step: status, time, tokens, what it contributed and, for the
-Reviewer, why a draft was rejected. `GET /metrics` totals them per user. Cost is an estimate
-from one blended price, `LLM_COST_PER_MILLION_TOKENS`; input and output are not separated.
+On the sample file: revenue 840,000 to 768,000 (-8.6%), all of it from South / Kettle, which
+is flagged as a high-severity anomaly (48,000 against a typical 120,000).
 
 ## Evaluation
 
@@ -157,19 +100,31 @@ offline workflow uses rule-based recommendations. Evidence checks confirm that c
 exist, not that they support the advice. Recommendation quality needs human rating and is
 not measured. A few live cases are too few to rank the approaches.
 
-## Run with Docker
+Live check, 3 cases (too few for general conclusions): a single LLM call ranked the right
+driver 3/3 times but gave the exact revenue change 0/3 times (about 3,900 tokens, 3.7 s).
+The workflow got both 3/3, with totals computed in Python (about 1,800 tokens, 8.9 s).
 
-Put `POSTGRES_PASSWORD` (letters and digits only) and `JWT_SECRET` in `.env`, then:
+## Security
 
-```bash
-docker compose up -d --build --wait
-```
+Passwords are hashed with scrypt, tokens expire after an hour, users see only their own data,
+uploads are size-limited and calls are rate-limited. Names from files are stripped of link and
+HTML characters. Your question, summary figures and region and product names are sent to
+Gemini. Uploaded files are stored unencrypted.
 
-Open http://localhost:8080. Migrations run when the API starts. `docker compose down` stops
-everything and keeps the data; adding `-v` deletes the data.
+## Deployment
 
-### Before putting it on the internet
+Compose listens on your own computer only. Before going public: add HTTPS in front of `web`,
+set `ALLOW_REGISTRATION=false` after creating your accounts, keep secrets in the host's secret
+store, back up the database and use a shared rate limiter for more than one API process.
 
-This setup listens on your own computer only. A public deployment also needs HTTPS in front
-of `web`, closed or invite-only registration, long random secrets kept in the host's secret
-store, database backups and a shared rate limiter if more than one API process runs.
+## Limitations
+
+- Compares the last two complete months; the first month is not checked for completeness.
+- Drivers are listed only for falls. Recommendations suggest what to check, not proven causes.
+- Customer segmentation, Isolation Forest, a server-made PDF and live timeline are not built.
+- Research links are unverified. Runs execute inside the web request.
+- Prompt injection is limited (structured output, no tools, code checks), not eliminated.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
