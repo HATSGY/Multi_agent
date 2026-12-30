@@ -5,6 +5,7 @@ import logging
 import time
 import zipfile
 from collections import defaultdict
+from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile
 from fastapi.security import OAuth2PasswordRequestForm
@@ -12,7 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from app.adapter import day_first, guess, read_file
+from app.adapter import ambiguous_dates, day_first, guess, read_file
 from app.analysis import DataError
 from app.api.security import current_user, hash_password, make_token, verify
 from app.core import config
@@ -22,7 +23,15 @@ from app.graph import build
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("api")
-app = FastAPI(title="Multi-Agent BI API")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    config.jwt_secret()  # refuse to start, rather than fail at the first login
+    yield
+
+
+app = FastAPI(title="Multi-Agent BI API", lifespan=lifespan)
 attempts: dict[str, list[float]] = defaultdict(list)  # per process only
 DUMMY_HASH = hash_password("no such user")
 
@@ -35,6 +44,7 @@ class NewUser(BaseModel):
 class NewRun(BaseModel):
     question: str = Field("Why did sales change?", min_length=1, max_length=500)
     mapping: dict[str, str | None] | None = None
+    dayfirst: bool | None = None  # None: detect from the file
 
 
 def throttle(key: str):
@@ -124,7 +134,13 @@ def start_run(dataset_id: int, body: NewRun, user=Depends(current_user), db=Depe
     db.add(run)
     db.commit()
     try:
-        dayfirst = day_first(raw[mapping["date"]]) if mapping.get("date") in raw else True
+        dayfirst = body.dayfirst
+        if dayfirst is None:
+            date = raw[mapping["date"]] if mapping.get("date") in raw else None
+            if date is not None and ambiguous_dates(date):
+                raise DataError("Dates such as 06/07/2026 can be read two ways. "
+                                "Choose the date order and run again")
+            dayfirst = True if date is None else day_first(date)
         out = build().invoke({"question": body.question, "raw": raw, "mapping": mapping,
                               "dayfirst": dayfirst})
         result = {

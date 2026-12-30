@@ -31,7 +31,9 @@ def read_file(file) -> pd.DataFrame:
                 df = pd.read_csv(file, encoding=encoding, low_memory=False)
                 if df.shape[1] == 1:  # probably ; or tab separated
                     file.seek(0)
-                    df = pd.read_csv(file, encoding=encoding, sep=None, engine="python")
+                    # keep text, so to_number can judge 1.200 instead of pandas
+                    df = pd.read_csv(file, encoding=encoding, sep=None, engine="python",
+                                     dtype="string")
                 return df
             except UnicodeDecodeError:
                 continue
@@ -53,6 +55,17 @@ def day_first(col: pd.Series, default: bool = True) -> bool:
         if second > 12:
             return False
     return default
+
+
+def ambiguous_dates(col: pd.Series) -> bool:
+    """True when 06/07/2026 style values fit both day-first and month-first."""
+    if pd.api.types.is_datetime64_any_dtype(col):
+        return False
+    parts = col.astype("string").str.extract(r"^\s*(\d{1,2})[/.-](\d{1,2})[/.-]").dropna()
+    if not len(parts):
+        return False
+    first, second = parts[0].astype(int), parts[1].astype(int)
+    return bool(first.max() <= 12 and second.max() <= 12 and (first != second).any())
 
 
 def adapt(raw: pd.DataFrame, mapping: dict, dayfirst: bool) -> tuple[pd.DataFrame, list[str]]:
@@ -94,6 +107,13 @@ def adapt(raw: pd.DataFrame, mapping: dict, dayfirst: bool) -> tuple[pd.DataFram
     if "cost" in chosen:
         df["cost"] = number("cost")
 
+    if "cost" in df and "units" in chosen:
+        # a row total below the price of one item, on multi-item rows, is a unit cost
+        many = df[(df["units"] >= 5) & (df["revenue"] > 0) & (df["cost"] > 0)]
+        if len(many) and (many["cost"] <= many["revenue"] / many["units"]).mean() > 0.9:
+            notes.append("The cost column looks like cost per item, so profit is not "
+                         "reported. Map a column holding the total cost of each row.")
+            df = df.drop(columns="cost")
     if "cost" in df and df["cost"].isna().any():
         notes.append(f"{int(df['cost'].isna().sum())} rows have no cost; profit is not reported.")
         df = df.drop(columns="cost")
