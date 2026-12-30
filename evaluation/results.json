@@ -1,0 +1,35 @@
+{
+  "python_only": {
+    "cases": 60,
+    "errors": 0,
+    "driver": 0.875,
+    "numeric": 1.0,
+    "seconds": 0.008,
+    "cost_per_case": null,
+    "total_seconds": 0.6
+  },
+  "multi_agent_rules": {
+    "cases": 60,
+    "errors": 0,
+    "approved": 1.0,
+    "driver": 0.875,
+    "numeric": 1.0,
+    "seconds": 0.053,
+    "tokens": 0.0,
+    "used_gemini": 0.0,
+    "valid_evidence": 1.0,
+    "cost_per_case": null,
+    "total_seconds": 3.3
+  },
+  "anomaly_detection": {
+    "precision": 0.895,
+    "recall": 0.708,
+    "recall_by_effect": {
+      "-15%": 0.0,
+      "-30%": 0.83,
+      "-60%": 1.0,
+      "+60%": 1.0
+    },
+    "false_alarms": 4
+  }
+}

@@ -131,3 +131,24 @@ Open http://localhost:5173. The dev server forwards `/api` to the API on port 80
 Each run stores every agent step: status, time, tokens, what it contributed and, for the
 Reviewer, why a draft was rejected. `GET /metrics` totals them per user. Cost is an estimate
 from one blended price, `LLM_COST_PER_MILLION_TOKENS`; input and output are not separated.
+
+## Evaluation
+
+```bash
+python -m evaluation.run            # offline, free
+python -m evaluation.run --live 3   # adds 3 cases against Gemini
+```
+
+Offline results on 60 generated datasets (8 to 18 months, 1 to 10% noise):
+
+| Measure | Result |
+|---|---|
+| Revenue change correct (Python and workflow share this code) | 100% |
+| Planted region and product ranked top (falls of 30% or more) | 87.5% |
+| Anomaly precision / recall | 89.5% / 70.8% |
+| Anomaly recall for falls of 15% / 30% / 60% | 0% / 83% / 100% |
+
+Limits: the data is synthetic with one event per file, so real files will be harder. The
+offline workflow uses rule-based recommendations. Evidence checks confirm that cited IDs
+exist, not that they support the advice. Recommendation quality needs human rating and is
+not measured. A few live cases are too few to rank the approaches.
