@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { api, Dataset, Metrics, Run, RunSummary, token } from "./api";
 import Performance from "./Performance";
 import Results from "./Results";
@@ -38,6 +38,8 @@ function Workspace() {
   const [question, setQuestion] = useState("Why did sales change?");
   const [run, setRun] = useState<Run>();
   const [order, setOrder] = useState("");
+  // the same key is sent again if a request fails, so a retry cannot start a second run
+  const pending = useRef({ request: "", key: "" });
   const [history, setHistory] = useState<RunSummary[]>([]);
   const [busy, setBusy] = useState("");
   const [metrics, setMetrics] = useState<Metrics>();
@@ -70,7 +72,14 @@ function Workspace() {
   const analyse = () => attempt("Agents are working…", async () => {
     const body = JSON.stringify({ question, mapping: data!.mapping,
       dayfirst: order ? order === "dmy" : null });
-    setRun(await api<Run>(`/datasets/${data!.id}/runs`, { method: "POST", body }));
+    const request = `${data!.id}:${body}`;
+    if (pending.current.request !== request)
+      pending.current = { request, key: `${Date.now()}-${Math.random().toString(36).slice(2)}` };
+    const headers = { "Idempotency-Key": pending.current.key };
+    const result = await api<Run>(`/datasets/${data!.id}/runs`, { method: "POST", body, headers });
+    // keep the key while the first request is still running on the server
+    if (result.status !== "running") pending.current = { request: "", key: "" };
+    setRun(result);
     await loadHistory();
   });
 
@@ -126,7 +135,10 @@ function Workspace() {
           {busy && <p>{busy}</p>}
           {error && <p className="error">{error}</p>}
         </section>
-        {run && <Results run={run} />}
+        {run && <Results key={run.id} run={run} busy={!!busy}
+          onDecide={(decision, comment) => attempt("Saving…", async () =>
+            setRun(await api<Run>(`/runs/${run.id}/decision`,
+              { method: "POST", body: JSON.stringify({ decision, comment }) })))} />}
         {metrics && metrics.runs > 0 && <Performance m={metrics} />}
       </main>
     </div>

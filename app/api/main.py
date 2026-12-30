@@ -1,4 +1,5 @@
 """REST API over the agent workflow."""
+import hashlib
 import io
 import json
 import logging
@@ -6,20 +7,22 @@ import time
 import zipfile
 from collections import defaultdict
 from contextlib import asynccontextmanager
+from datetime import timedelta
+from typing import Literal
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request, UploadFile
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.adapter import ambiguous_dates, day_first, guess, read_file
-from app.analysis import DataError
+from app.analysis import DataError, clean
 from app.api.security import current_user, hash_password, make_token, verify
 from app.core import config
-from app.db.models import AgentStep, Dataset, Run, User
+from app.db.models import AgentStep, Dataset, Run, User, now
 from app.db.session import get_db
-from app.graph import build
+from app.graph import RUN_ID, AgentTimeout, build
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("api")
@@ -28,6 +31,10 @@ log = logging.getLogger("api")
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     config.jwt_secret()  # refuse to start, rather than fail at the first login
+    config.agent_timeout()
+    sessions = app.dependency_overrides.get(get_db, get_db)()
+    recover_interrupted(next(sessions))
+    sessions.close()
     yield
 
 
@@ -46,6 +53,15 @@ class NewRun(BaseModel):
     question: str = Field("Why did sales change?", min_length=1, max_length=500)
     mapping: dict[str, str | None] | None = None
     dayfirst: bool | None = None  # None: detect from the file
+
+
+def recover_interrupted(db):
+    """A run whose process died would otherwise show as running for ever."""
+    cutoff = now() - timedelta(seconds=config.STALE_RUN_SECONDS)
+    db.execute(update(Run).where(Run.status == "running", Run.created_at < cutoff)
+               .values(status="failed", error="Interrupted before it finished; run it again")
+               .execution_options(synchronize_session=False))
+    db.commit()
 
 
 def throttle(key: str):
@@ -124,16 +140,41 @@ def parse(name: str, content: bytes):
 
 
 @router.post("/datasets/{dataset_id}/runs", status_code=201)
-def start_run(dataset_id: int, body: NewRun, user=Depends(current_user), db=Depends(get_db)):
+def start_run(dataset_id: int, body: NewRun, user=Depends(current_user), db=Depends(get_db),
+              idempotency_key: str | None = Header(None, min_length=8, max_length=100)):
     throttle(f"run:{user.id}")
     data = db.get(Dataset, dataset_id)
     if not data or data.user_id != user.id:
         raise HTTPException(404, "Dataset not found")
+    request_hash = hashlib.sha256(
+        json.dumps([dataset_id, body.model_dump()], sort_keys=True).encode()).hexdigest()
+
+    def earlier():
+        """The run already started with this key, if any."""
+        if not idempotency_key:
+            return None
+        found = db.scalar(select(Run).where(Run.user_id == user.id,
+                                            Run.idempotency_key == idempotency_key))
+        if found and found.request_hash != request_hash:
+            raise HTTPException(409, "This Idempotency-Key was used for a different request")
+        return found
+
+    if found := earlier():
+        return show(found)
     raw = parse(data.filename, data.content)
     mapping = body.mapping or guess(raw.columns)
-    run = Run(user_id=user.id, dataset_id=data.id, question=body.question)
+    owner = user.id
+    run = Run(user_id=owner, dataset_id=data.id, question=body.question,
+              idempotency_key=idempotency_key, request_hash=request_hash)
     db.add(run)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:  # an identical request arrived at the same moment
+        db.rollback()
+        if found := earlier():
+            return show(found)
+        raise
+    RUN_ID.set(str(run.id))
     try:
         dayfirst = body.dayfirst
         if dayfirst is None:
@@ -157,12 +198,23 @@ def start_run(dataset_id: int, body: NewRun, user=Depends(current_user), db=Depe
     except DataError as e:
         run.status, run.error = "failed", str(e)[:500]
         run.steps = [AgentStep(**step) for step in getattr(e, "trace", [])]
+    except AgentTimeout as e:
+        run.status, run.error = "failed", str(e)[:500]
+        run.steps = [AgentStep(**step) for step in getattr(e, "trace", [])]
     except Exception as e:
         run.steps = [AgentStep(**step) for step in getattr(e, "trace", [])]
         log.exception("Run %s failed", run.id)
         run.status, run.error = "failed", type(e).__name__
     db.commit()
     return show(run)
+
+
+def decision_of(run: Run) -> str:
+    """pending until a person decides; withheld or failed runs have nothing to decide."""
+    if run.decision:
+        return run.decision
+    return "pending" if run.status == "done" and (run.result or {}).get("approved") \
+        else "not_required"
 
 
 def show(run: Run, full: bool = True) -> dict:
@@ -172,6 +224,19 @@ def show(run: Run, full: bool = True) -> dict:
            "created_at": run.created_at}
     if full:
         out["result"] = run.result
+        out["decision"] = decision_of(run)
+        out["decision_comment"] = run.decision_comment
+        out["decided_at"] = run.decided_at
+        if run.result:  # the stored report stays as written; the sign-off is added on reading
+            verdict = {"pending": "Not yet reviewed by a person.",
+                       "approved": "Approved by the account owner.",
+                       "rejected": "Rejected by the account owner. Do not act on the "
+                                   "recommendations."}.get(decision_of(run))
+            if verdict:
+                note = clean(run.decision_comment)
+                out["result"] = {**run.result, "report": run.result["report"]
+                                 + f"\n\n## Human decision\n\n- {verdict}"
+                                 + (f"\n- Comment: {note}" if note else "")}
         keys = ("agent", "status", "seconds", "error", "tokens", "detail")
         out["steps"] = [{k: getattr(s, k) for k in keys} for s in run.steps]
     return out
@@ -179,6 +244,7 @@ def show(run: Run, full: bool = True) -> dict:
 
 @router.get("/runs")
 def list_runs(user=Depends(current_user), db=Depends(get_db)):
+    recover_interrupted(db)
     query = select(Run).where(Run.user_id == user.id).order_by(Run.id.desc()).limit(50)
     return [show(r, full=False) for r in db.scalars(query)]
 
@@ -206,6 +272,30 @@ def get_run(run_id: int, user=Depends(current_user), db=Depends(get_db)):
     run = db.get(Run, run_id)
     if not run or run.user_id != user.id:
         raise HTTPException(404, "Run not found")
+    return show(run)
+
+
+class Decision(BaseModel):
+    decision: Literal["approved", "rejected"]
+    comment: str = Field("", max_length=500)
+
+
+@router.post("/runs/{run_id}/decision")
+def decide(run_id: int, body: Decision, user=Depends(current_user), db=Depends(get_db)):
+    run = db.get(Run, run_id)
+    if not run or run.user_id != user.id:
+        raise HTTPException(404, "Run not found")
+    if decision_of(run) == "not_required":
+        raise HTTPException(409, "This run has no approved recommendations to decide on")
+    # conditional update: of two simultaneous decisions only one can win
+    changed = db.execute(update(Run).where(Run.id == run.id, Run.decision == "").values(
+        decision=body.decision, decision_comment=body.comment, decided_at=now())
+        .execution_options(synchronize_session=False))
+    db.commit()
+    if not changed.rowcount:
+        raise HTTPException(409, "A decision was already recorded")
+    db.refresh(run)
+    log.info("decision run=%s user=%s %s", run.id, user.id, body.decision)
     return show(run)
 
 

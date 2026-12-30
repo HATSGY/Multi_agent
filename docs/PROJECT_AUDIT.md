@@ -86,6 +86,18 @@ month from total revenue, so products with their own season are not handled. Onl
 is found. Customer segments need a customer column and cover this file only; identities are not
 put in reports or sent to the LLM. Dataset versioning is left for Phase 5.
 
+## Phase 3: orchestration
+
+Added per-agent time limits, a graph step limit, run IDs in agent logs, `Idempotency-Key`
+protection, closing of interrupted runs and a one-time human decision (migration `0003`).
+Verified on PostgreSQL: six identical concurrent requests produced one run, and of two opposite
+decisions one was refused.
+
+Limits: a timed-out agent thread cannot be killed, only abandoned. The decision is a sign-off after
+the run, not a pause inside the graph, and only the owner can give it (roles are Phase 5). Runs
+still execute inside the HTTP request; a background worker is planned with Phase 5. Streamlit has
+no approval step.
+
 ## Open correctness and AI reliability problems
 
 - Code review is keyword matching; it does not understand meaning.
@@ -111,7 +123,7 @@ put in reports or sent to the LLM. Dataset versioning is left for Phase 5.
 ## Performance and technical debt
 
 - Runs execute inside the HTTP request; a killed process leaves a run `running`.
-- No idempotency, so a repeated request starts a second run. `/runs` is capped at 50, not paged.
+- `/runs` is capped at 50, not paged.
 - Files are re-parsed on every run; the row limit applies after the whole file is loaded.
 - `evaluate.py` duplicates part of `evaluation/`. Streamlit duplicates the React UI.
 - The React UI extracts recommendations by splitting the Markdown report.
@@ -121,7 +133,7 @@ put in reports or sent to the LLM. Dataset versioning is left for Phase 5.
 ## Missing against the target specification
 
 Dataset versions,
-human approval, feedback, timeouts per agent, background jobs, organisations and roles, PDF/CSV
+background jobs, organisations and roles, PDF/CSV
 export from the server, OpenTelemetry, readiness endpoint, API versioning, most requested screens
 and documents.
 

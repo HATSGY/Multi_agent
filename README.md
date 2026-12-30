@@ -71,6 +71,11 @@ The earlier Streamlit view still runs: `python -m streamlit run dashboard.py`.
 
 Interactive documentation is at `/docs` on the API (port 8000 in development).
 
+Each agent has a time limit (`AGENT_TIMEOUT_SECONDS`, default 240). Send an `Idempotency-Key`
+header with a run request to make retries safe. Approved recommendations stay *pending* until the
+account owner approves or rejects them with `POST /v1/runs/{id}/decision`.
+After pulling this change run `alembic upgrade head` (Docker Compose does it on start).
+
 Paths are served under `/v1` on the API (`/api/v1` through the web proxy). The old unversioned
 paths still work.
 

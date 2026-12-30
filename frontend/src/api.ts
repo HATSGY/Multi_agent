@@ -5,6 +5,8 @@ export type RunSummary = { id: number; question: string; status: string; error: 
   tokens: number; created_at: string };
 export type Run = RunSummary & {
   cost: number | null;
+  decision: "pending" | "approved" | "rejected" | "not_required";
+  decision_comment: string;
   steps: { agent: string; status: string; seconds: number; error: string; tokens: number;
     detail: string }[];
   result: null | {

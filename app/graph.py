@@ -1,7 +1,9 @@
 """Orchestration only: order, routing, validation and tracing of the agents."""
 import logging
+import threading
 import time
 from collections.abc import Callable
+from contextvars import ContextVar, copy_context
 from typing import Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -14,11 +16,41 @@ from app.agents.research import research
 from app.agents.reviewer import reviewer
 from app.agents.strategist import strategist
 from app.agents.writer import writer
+from app.core import config
 from app.llm import Strategy
 from app.schemas import AgentStep
 
 MAX_ATTEMPTS = 3
+MAX_STEPS = 20  # the longest valid path is 12; this stops a routing bug from looping
+RUN_ID: ContextVar[str] = ContextVar("run_id", default="-")  # ties log lines to a run
 log = logging.getLogger("ops")
+
+
+class AgentTimeout(Exception):
+    pass
+
+
+def call_with_timeout(name: str, fn: Callable[[Any], c.Output], inp: Any) -> c.Output:
+    """Python cannot kill a thread: a late agent is abandoned and its result ignored."""
+    seconds = config.agent_timeout()
+    done: list = []
+    failed: list = []
+    context = copy_context()
+
+    def work():
+        try:
+            done.append(context.run(fn, inp))
+        except BaseException as e:
+            failed.append(e)
+
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    thread.join(seconds)
+    if thread.is_alive():
+        raise AgentTimeout(f"The {name} agent took longer than {seconds:g} seconds")
+    if failed:
+        raise failed[0]
+    return done[0]
 
 
 class State(TypedDict, total=False):
@@ -84,13 +116,14 @@ def run_agent(name: str, fn: Callable[[Any], c.Output], contract: type[c.Contrac
                 seconds=round(time.perf_counter() - start, 3),
                 tokens=max(0, out.get("tokens", before) - before),
                 detail=("" if status == "failed" else describe(name, out))[:1000])
-            log.info("agent_step %s", step.model_dump_json(exclude={"detail"}))
+            log.info("agent_step run=%s %s", RUN_ID.get(),
+                     step.model_dump_json(exclude={"detail"}))
             return s.get("trace", []) + [step.model_dump()]
 
         try:
             inp = contract.model_validate(
                 {k: v for k, v in s.items() if k in contract.model_fields})
-            result = fn(inp)
+            result = call_with_timeout(name, fn, inp)
             # only what the agent set reaches the shared state
             out = {k: getattr(result, k) for k in result.model_fields_set if k != "status"}
         except Exception as e:
@@ -125,4 +158,4 @@ def build():
     g.add_conditional_edges("reviewer_agent", lambda s: f"{route(s)}_agent",
                             ["strategist_agent", "writer_agent"])
     g.add_edge("writer_agent", END)
-    return g.compile()
+    return g.compile().with_config(recursion_limit=MAX_STEPS)
