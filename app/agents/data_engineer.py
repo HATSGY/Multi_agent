@@ -2,7 +2,7 @@
 from app.adapter import adapt
 from app.analysis import prepare
 from app.contracts import DataEngineerInput, DataEngineerOutput
-from app.schemas import QualityReport
+from app.services.quality import quality_report
 
 
 def data_engineer(inp: DataEngineerInput) -> DataEngineerOutput:
@@ -11,5 +11,8 @@ def data_engineer(inp: DataEngineerInput) -> DataEngineerOutput:
     table, adapted = adapt(inp.raw, inp.mapping, inp.dayfirst)
     df, notes = prepare(table, {c: c for c in table.columns})
     notes = adapted + notes
-    quality = QualityReport(rows_in=len(inp.raw), rows_out=len(df), notes=notes)
-    return DataEngineerOutput(df=df, notes=notes, quality=quality)
+    facts = table.attrs
+    quality = quality_report(inp.raw, df, inp.mapping, facts["dropped"],
+                             facts["duplicates"], notes)
+    return DataEngineerOutput(df=df, notes=notes, quality=quality,
+                              customers=facts["customers"])

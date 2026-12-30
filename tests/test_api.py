@@ -1,6 +1,7 @@
 import io
 import zipfile
 
+import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -117,3 +118,18 @@ def test_versioned_routes_and_old_paths(client):
     assert client.get(f"/runs/{run['id']}", headers=auth).status_code == 200
     paths = client.get("/openapi.json").json()["paths"]
     assert paths and all(p.startswith("/v1/") for p in paths)
+
+
+def test_parquet_upload_and_new_result_fields(client):
+    auth = signin(client, "pia")
+    buffer = io.BytesIO()
+    pd.read_csv("data/sample.csv").to_parquet(buffer)
+    files = {"file": ("s.parquet", buffer.getvalue())}
+    data = client.post("/v1/datasets", files=files, headers=auth)
+    assert data.status_code == 201, data.text
+    run = client.post(f"/v1/datasets/{data.json()['id']}/runs", json={}, headers=auth).json()
+    assert run["status"] == "done", run["error"]
+    assert run["result"]["quality"]["score"] == 90  # six months of history
+    assert run["result"]["customers"] is None
+    bad = {"file": ("x.parquet", b"not parquet")}
+    assert client.post("/v1/datasets", files=bad, headers=auth).status_code == 422

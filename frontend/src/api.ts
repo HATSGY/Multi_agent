@@ -10,8 +10,14 @@ export type Run = RunSummary & {
   result: null | {
     report: string; approved: boolean; review: string; mode: string;
     facts: Record<string, { label: string; value: string }>;
+    // older saved runs have none of the optional fields
+    quality?: null | { score: number; penalties: Record<string, number> };
+    customers?: null | { month: string; top_fifth_share: number | null;
+      segments: { segment: string; customers: number; revenue: number }[] };
     anomalies: { segment: string; severity: string; reason: string; score: number }[];
     analytics: { trend: string; seasonality: string;
+      year_on_year?: null | { compared_with: string; change: number; pct: number | null };
+      change_point?: null | { month: string; pct: number };
       monthly?: { month: string; revenue: number; profit?: number }[];
       forecast: null | { next: number; model: string };
       regions: { region: string; revenue: number; change: number }[] };

@@ -21,7 +21,7 @@ with st.sidebar:
         if not hmac.compare_digest(typed.encode(), password.encode()):
             st.info("Enter the password to continue.")
             st.stop()
-    file = st.file_uploader("Sales file (CSV or Excel)", type=["csv", "xlsx"])
+    file = st.file_uploader("Sales file (CSV or Excel)", type=["csv", "xlsx", "parquet"])
 
 slot = st.empty()
 status: dict = {}

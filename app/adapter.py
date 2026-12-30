@@ -4,6 +4,8 @@ import re
 import pandas as pd
 
 from app.analysis import MAX_ROWS, DataError, parse_dates, to_number
+from app.core import config
+from app.services.segmentation import segment_customers
 
 # first match wins; names are compared without spaces, case or punctuation
 NAMES = {
@@ -14,6 +16,7 @@ NAMES = {
     "revenue": "revenue sales totalsales salesamount netsales totalamount amount total turnover",
     "price": "price unitprice priceperunit priceeach sellingprice rate",
     "cost": "cost totalcost cogs",
+    "customer": "customer customerid customername clientid client clientname buyer",
 }
 
 
@@ -23,7 +26,30 @@ def guess(columns) -> dict:
             for field, names in NAMES.items()}
 
 
+def read_parquet(file) -> pd.DataFrame:
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    parquet = pq.ParquetFile(file)
+    meta = parquet.metadata
+    if meta.num_rows > MAX_ROWS:
+        raise DataError(f"File has more than {MAX_ROWS:,} rows")
+    # a small file can unpack to gigabytes, so check the declared size first
+    size = sum(meta.row_group(i).total_byte_size for i in range(meta.num_row_groups))
+    if size > config.MAX_UNZIPPED_BYTES:
+        raise DataError("Parquet file is too large when unpacked")
+    if any(pa.types.is_nested(f.type) for f in parquet.schema_arrow):
+        raise DataError("Nested Parquet columns are not supported; export a flat table")
+    table = parquet.read()
+    for i, field in enumerate(table.schema):
+        if pa.types.is_decimal(field.type):  # text such as 1.200 would look ambiguous
+            table = table.set_column(i, field.name, table.column(i).cast(pa.float64()))
+    return table.to_pandas(date_as_object=False, ignore_metadata=True)
+
+
 def read_file(file) -> pd.DataFrame:
+    if file.name.lower().endswith(".parquet"):
+        return read_parquet(file)
     if file.name.lower().endswith("csv"):
         for encoding in ("utf-8-sig", "cp1252"):
             try:
@@ -106,6 +132,8 @@ def adapt(raw: pd.DataFrame, mapping: dict, dayfirst: bool) -> tuple[pd.DataFram
         notes.append("Revenue was calculated as quantity times price.")
     if "cost" in chosen:
         df["cost"] = number("cost")
+    # kept aside: a blank customer must not remove a sale from the figures
+    buyers = raw[chosen["customer"]] if "customer" in chosen else None
 
     if "cost" in df and "units" in chosen:
         # a row total below the price of one item, on multi-item rows, is a unit cost
@@ -119,8 +147,9 @@ def adapt(raw: pd.DataFrame, mapping: dict, dayfirst: bool) -> tuple[pd.DataFram
         df = df.drop(columns="cost")
     before = len(df)
     df = df.dropna()
-    if len(df) < before:
-        notes.append(f"Dropped {before - len(df):,} rows with missing or invalid values.")
+    dropped = before - len(df)
+    if dropped:
+        notes.append(f"Dropped {dropped:,} rows with missing or invalid values.")
     if df.empty:
         raise DataError("No valid rows. Check the column mapping and date format.")
     last = df["date"].max()
@@ -128,8 +157,17 @@ def adapt(raw: pd.DataFrame, mapping: dict, dayfirst: bool) -> tuple[pd.DataFram
     if (df["date"].dt.day == 1).all() or (month_end - last.normalize()).days <= 2:
         df.loc[df["date"] == last, "date"] = month_end
         notes.append(f"Treated {last:%B %Y} as a complete month; check that it is.")
+    customers = None
+    if buyers is not None:
+        newest = df["date"].max()  # leave out the same incomplete month as the analysis
+        rows = df if newest.is_month_end else df[
+            df["date"] < newest.normalize().replace(day=1)]
+        customers = segment_customers(rows["date"], buyers.loc[rows.index], rows["revenue"])
+        notes.append("Customer segments use this file only: 'new' means not seen earlier in it.")
     # one row per month, region and product keeps large files fast
     keys = [df["date"].dt.to_period("M").rename("month"), "region", "product"]
     how = {c: "max" if c == "date" else "sum" for c in df.columns
            if c not in ("region", "product")}
-    return df.groupby(keys).agg(how).reset_index().drop(columns="month"), notes
+    out = df.groupby(keys).agg(how).reset_index().drop(columns="month")
+    out.attrs = {"dropped": dropped, "duplicates": repeats, "customers": customers}
+    return out, notes

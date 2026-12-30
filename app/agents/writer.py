@@ -34,4 +34,17 @@ def writer(inp: WriterInput) -> WriterOutput:
     lines += [f"- {n}" for n in inp.notes]
     failed = f" (Gemini failed: {inp.fallback})" if inp.fallback else ""
     lines += [f"- Strategy source: {inp.mode}{failed}; attempts: {inp.attempts}."]
+    if inp.customers:
+        lines += ["", f"## Customers, {inp.customers['month']}", ""]
+        lines += [f"- {s['segment'].title()}: {s['customers']} customers, "
+                  f"revenue {s['revenue']:,.0f}"
+                  + (" (previous month)" if s["segment"] == "lapsed" else "")
+                  for s in inp.customers["segments"]]
+        if inp.customers["top_fifth_share"] is not None:
+            lines.append(f"- The top fifth of customers bring "
+                         f"{inp.customers['top_fifth_share']}% of revenue in this file.")
+    if inp.quality:
+        q = inp.quality
+        why = "; ".join(f"{k} -{v:g}" for k, v in q.penalties.items()) or "no penalties"
+        lines += ["", "## Data quality", "", f"- Score {q.score}/100: {why}."]
     return WriterOutput(report="\n".join(lines))

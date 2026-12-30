@@ -16,7 +16,7 @@ from app.analysis import analyse
 from app.core.config import cost
 from app.graph import build
 from app.llm import call_gemini
-from evaluation.data import make_case, revenue_change
+from evaluation.data import make_case, make_seasonal_case, revenue_change
 
 QUESTION = "Why did sales change?"
 KEYS = ("GEMINI_API_KEY", "TAVILY_API_KEY")
@@ -92,11 +92,11 @@ def run(arm, seeds, pause: float = 0) -> dict:
     return out
 
 
-def anomaly_scores(seeds) -> dict:
+def anomaly_scores(seeds, maker=make_case) -> dict:
     """Precision and recall on the planted segment, split by size of the event."""
     false_alarms, caught, total = 0, {}, {}
     for seed in seeds:
-        df, truth = make_case(seed)
+        df, truth = maker(seed)
         flagged = {a.segment for a in find_anomalies(df)}
         target = f"{truth['region']} / {truth['product']}"
         effect = truth["effect"]
@@ -121,7 +121,8 @@ def main() -> None:
     seeds = range(args.cases)
     report = {"python_only": run(python_only, seeds),
               "multi_agent_rules": run(multi_agent, seeds),
-              "anomaly_detection": anomaly_scores(seeds)}
+              "anomaly_detection": anomaly_scores(seeds),
+              "seasonal_anomalies": anomaly_scores(range(20), make_seasonal_case)}
     if args.live:
         if "GEMINI_API_KEY" not in saved or not os.getenv("GEMINI_MODEL"):
             parser.error("--live needs GEMINI_API_KEY and GEMINI_MODEL in .env")

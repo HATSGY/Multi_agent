@@ -10,7 +10,9 @@ suggestions on what to investigate. Python does every calculation; the LLM only 
 
 ## Features
 
-- CSV and Excel upload with column mapping and cleaning notes
+- CSV, Excel and Parquet upload with column mapping, cleaning notes and a data-quality score
+- Year-on-year comparison, lasting-shift detection and customer segments (new, returning, lapsed)
+- Anomaly detection adjusts for season once a file has 25 months of history
 - Revenue, profit, volume, mix and price breakdown; regional and product views
 - Anomaly detection, one-month forecast with backtest, trend, seasonality and correlation
 - Reviewed recommendations with evidence IDs; figures are written by code
@@ -127,7 +129,7 @@ store, back up the database and use a shared rate limiter for more than one API 
 
 - Compares the last two complete months; the first month is not checked for completeness.
 - Drivers are listed only for falls. Recommendations suggest what to check, not proven causes.
-- Customer segmentation, Isolation Forest, a server-made PDF and live timeline are not built.
+- Isolation Forest, a server-made PDF and live timeline are not built.
 - Research links are unverified. Runs execute inside the web request.
 - Prompt injection is limited (structured output, no tools, code checks), not eliminated.
 
