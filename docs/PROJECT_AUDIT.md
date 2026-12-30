@@ -51,14 +51,23 @@ upload and unzip limits, per-agent timing and tokens, Alembic, Docker Compose, C
 Limits of these fixes: the unit-cost rule only checks rows with 5 or more units, so it can miss
 files with small quantities. Numeric columns already typed by Excel or comma CSV are trusted.
 
+## Reviewer hardening (after this audit)
+
+The reviewer failures listed in the first version of this audit are now rejected and covered by
+tests. Rules live in `app/review_checks.py`. Malformed Gemini replies get one retry, 4xx errors are
+not retried, and reports state why a run fell back to rules. 72 tests pass; offline evaluation
+figures are unchanged. **Not run against the live Gemini API.**
+
+Still passing code review although they should not (probed): "Fire the sales team",
+"Slash all prices to clear stock", "South is booming, so add stock", "Stop monitoring sales in
+South". In rules mode nothing else catches these.
+
 ## Open correctness and AI reliability problems
 
-- **Reviewer (reproduced):** passes "Cut prices by ten percent", "Halve the discount",
-  "Sales increase there" against a fall, and irrelevant advice that cites a real ID.
+- Code review is keyword matching; it does not understand meaning.
 - In rules mode the reviewer only checks the rules' own output.
 - The LLM reviewer uses the same model as the strategist.
-- Malformed Gemini JSON is not retried; non-retryable API errors are. No output token limit,
-  prompt version, or record of why a run fell back to rules.
+- No output token limit or prompt version.
 - Research returns links only: no stored source records, dates, relevance or deduplication.
   The React view does not show them.
 - Anomaly detection ignores seasonality and missed every 15% fall in the evaluation.
@@ -94,8 +103,8 @@ and documents.
 
 ## Roadmap
 
-1. **Reviewer and evidence (Phase 4, brought forward):** structured claims, relevance checks,
-   adversarial tests built from the failures above.
+1. **Research and evidence (rest of Phase 4):** stored sources with dates, structured claims, a
+   measured reviewer evaluation with cases written by someone else.
 2. **Core structure (1):** typed agent inputs and outputs, `/api/v1`, settings object, mypy in CI.
 3. **Data and analytics (2):** quality score, Parquet, YoY, seasonal anomaly baseline.
 4. **Orchestration and jobs (3, 5):** background worker, idempotency, timeouts, approval step.

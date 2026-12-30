@@ -40,7 +40,8 @@ def test_duplicates_reported_and_raw_limit(monkeypatch):
 def test_false_claim_rejected():
     bad = Recommendation(action="Celebrate", evidence=["A"],
                          reason="Sales doubled because a competitor closed")
-    assert len(check(Strategy(recommendations=[bad]), {"A": {"raw": -20}})) == 2
+    errors = " ".join(check(Strategy(recommendations=[bad]), {"A": {"raw": -20}}))
+    assert "says a rise" in errors and "unproven cause" in errors
 
 
 def test_spelled_out_number_rejected():

@@ -13,12 +13,12 @@ from app.llm import Recommendation, Strategy, gemini_strategy
 from app.llm_reviewer import figures, llm_review
 from app.manager import focus_facts
 from app.research import research_section
+from app.review_checks import ID, check
 from app.schemas import AgentStep
 from app.services.analytics import analyse_history, report_lines
 
 MAX_ATTEMPTS = 3
 log = logging.getLogger("ops")
-ID = re.compile(r"\{(\w+)\}")
 
 
 class State(TypedDict, total=False):
@@ -38,6 +38,7 @@ class State(TypedDict, total=False):
     attempts: int
     tokens: int
     mode: str
+    fallback: str
     focus: str
     review: str
     report: str
@@ -69,14 +70,17 @@ def analyst(s: State):
 def strategist(s: State):
     attempts = s.get("attempts", 0) + 1
     tokens = s.get("tokens", 0)
+    fallback = ""
     if os.getenv("GEMINI_API_KEY") and os.getenv("GEMINI_MODEL"):
         try:
             result, used = gemini_strategy(s["question"], s["facts"], s.get("feedback", []))
             return {"strategy": result, "attempts": attempts, "tokens": tokens + used,
-                    "mode": "Gemini"}
+                    "mode": "Gemini", "fallback": ""}
         except Exception as e:  # any API or parsing failure falls back to rules
-            log.warning("Gemini failed: %s", type(e).__name__)
-    return {"strategy": rule_strategy(s["facts"]), "attempts": attempts, "mode": "rules"}
+            fallback = type(e).__name__
+            log.warning("Gemini failed: %s", fallback)
+    return {"strategy": rule_strategy(s["facts"]), "attempts": attempts, "mode": "rules",
+            "fallback": fallback}
 
 
 def research(s: State):
@@ -85,36 +89,11 @@ def research(s: State):
     return {"research": lines, **({"status": "skipped"} if skipped else {})}
 
 
-def check(strategy: Strategy, facts: dict) -> list[str]:
-    errors = [] if strategy.recommendations else ["No recommendations"]
-    for i, r in enumerate(strategy.recommendations, 1):
-        text = f"{r.action} {r.reason}"
-        if not r.evidence or set(r.evidence) - set(facts):
-            errors.append(f"Recommendation {i}: missing or unknown evidence")
-        if set(ID.findall(text)) - set(facts):
-            errors.append(f"Recommendation {i}: unknown fact ID")
-        # names such as 'SKU 12' come from labels; all other digits are rejected
-        bare = ID.sub("", text)
-        for f in facts.values():
-            if any(c.isalpha() for c in f.get("name", "")):
-                bare = bare.replace(f["name"], "")
-        if ID.search(r.action):
-            errors.append(f"Recommendation {i}: puts a figure inside the action")
-        claim = bare.lower()
-        fell = any(facts.get(k, {}).get("raw", 0) < 0 for k in r.evidence)
-        if fell and re.search(r"\b(rose|risen|increased|grew|grown|doubled|tripled)\b", claim):
-            errors.append(f"Recommendation {i}: says a rise where the evidence shows a fall")
-        if (re.search(r"\b(because|due to|caused by|driven by|as a result of)\b", claim)
-                and not re.search(r"\b(may|might|could|possibl\w*|hypothes\w*)\b", claim)):
-            errors.append(f"Recommendation {i}: states an unproven cause as fact")
-        words = r"twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|lakh"
-        if re.search(rf"\d|\b({words}|million|crore|billion)s?\b", bare, re.I):
-            errors.append(f"Recommendation {i}: contains a typed number")
-    return errors
-
-
 def reviewer(s: State):
-    errors = check(s["strategy"], s["facts"])
+    analytics = s.get("analytics", {})
+    segments = tuple(str(row[key]) for key in ("region", "product")
+                     for row in analytics.get(f"{key}s", []))
+    errors = check(s["strategy"], s["facts"], segments)
     if errors:
         return {"feedback": errors, "approved": False, "review": "failed code checks"}
     if s["mode"] != "Gemini":
@@ -149,7 +128,8 @@ def writer(s: State):
     lines += ["", "## Limits", ""]
     lines += [f"- Review: {s['review']}."]
     lines += [f"- {n}" for n in s.get("notes", [])]
-    lines += [f"- Strategy source: {s['mode']}; attempts: {s['attempts']}."]
+    failed = f" (Gemini failed: {s['fallback']})" if s.get("fallback") else ""
+    lines += [f"- Strategy source: {s['mode']}{failed}; attempts: {s['attempts']}."]
     return {"report": "\n".join(lines)}
 
 
@@ -162,7 +142,9 @@ def describe(name: str, out: dict) -> str:
     if name == "anomaly":
         return f"{len(out.get('anomalies', []))} anomalies"
     if name == "strategist" and "strategy" in out:
-        return f"{len(out['strategy'].recommendations)} recommendations ({out.get('mode', '')})"
+        failed = f", Gemini failed: {out['fallback']}" if out.get("fallback") else ""
+        return (f"{len(out['strategy'].recommendations)} recommendations "
+                f"({out.get('mode', '')}{failed})")
     if name == "reviewer":
         reasons = "; ".join(out.get("feedback") or [])
         verdict = "approved" if out.get("approved") else "rejected"
