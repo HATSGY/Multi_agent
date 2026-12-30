@@ -1,3 +1,11 @@
 .env
 __pycache__/
 data/uploads/
+.git/
+.venv/
+*.db
+*.patch
+frontend/node_modules/
+frontend/dist/
+**/__pycache__/
+**/.env

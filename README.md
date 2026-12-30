@@ -156,3 +156,20 @@ Limits: the data is synthetic with one event per file, so real files will be har
 offline workflow uses rule-based recommendations. Evidence checks confirm that cited IDs
 exist, not that they support the advice. Recommendation quality needs human rating and is
 not measured. A few live cases are too few to rank the approaches.
+
+## Run with Docker
+
+Put `POSTGRES_PASSWORD` (letters and digits only) and `JWT_SECRET` in `.env`, then:
+
+```bash
+docker compose up -d --build --wait
+```
+
+Open http://localhost:8080. Migrations run when the API starts. `docker compose down` stops
+everything and keeps the data; adding `-v` deletes the data.
+
+### Before putting it on the internet
+
+This setup listens on your own computer only. A public deployment also needs HTTPS in front
+of `web`, closed or invite-only registration, long random secrets kept in the host's secret
+store, database backups and a shared rate limiter if more than one API process runs.

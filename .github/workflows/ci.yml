@@ -1,5 +1,10 @@
 name: ci
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -10,3 +15,27 @@ jobs:
       - run: pip install -r requirements.txt ruff
       - run: ruff check .
       - run: python make_sample.py && python -m pytest -q
+      - run: python -m evaluation.run
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: "22"}
+      - run: npm ci && npm run build
+        working-directory: frontend
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create throwaway settings
+        run: |
+          echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" >> .env
+          echo "JWT_SECRET=$(openssl rand -hex 32)" >> .env
+      - run: docker compose up -d --build --wait --wait-timeout 240
+      - name: Check the dashboard and API through the proxy
+        run: |
+          curl -fsS http://127.0.0.1:8080/ > /dev/null
+          curl -fsS http://127.0.0.1:8080/api/health
+      - if: failure()
+        run: docker compose logs
