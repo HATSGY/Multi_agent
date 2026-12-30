@@ -9,6 +9,22 @@ from app.contracts import AnomalyInput, AnomalyOutput
 from app.schemas import Anomaly
 
 MIN_HISTORY = 4
+SEASONAL_HISTORY = 24
+
+
+def seasonal_factors(table: pd.DataFrame) -> pd.Series:
+    """One factor per month from total revenue, never using the month being judged."""
+    past = table.sum(axis=1).iloc[:-1]
+    flat = pd.Series(1.0, index=table.index)
+    if len(past) < SEASONAL_HISTORY:
+        return flat
+    # 2x12 moving average: centred on the month itself, so a trend does not skew it
+    level = past.rolling(12).mean().rolling(2).mean().shift(-6)
+    ratio = (past / level).replace([float("inf"), float("-inf")], float("nan")).dropna()
+    by_month = ratio.groupby(ratio.index.month).median()
+    if len(by_month) < 12 or (by_month <= 0).any():
+        return flat
+    return pd.Series([by_month[m.month] for m in table.index], index=table.index)
 
 
 def find_anomalies(df: pd.DataFrame) -> list[Anomaly]:
@@ -16,12 +32,16 @@ def find_anomalies(df: pd.DataFrame) -> list[Anomaly]:
     months = pd.period_range(month.min(), month.max(), freq="M")
     table = df.pivot_table(index=month, columns=["region", "product"], values="revenue",
                            aggfunc="sum").reindex(months)
+    factors = seasonal_factors(table)
+    adjusted = bool((factors != 1).any())
     found = []
     for (region, product), series in table.items():
         first = series.first_valid_index()
         if first is None:
             continue
         series = series.loc[first:].fillna(0)  # no sales after launch counts as zero
+        actual, factor = series.iloc[-1], factors.iloc[-1]
+        series = series / factors.loc[first:]
         history, latest = series.iloc[:-1], series.iloc[-1]
         typical = history.median()
         if len(history) < MIN_HISTORY or typical <= 0:
@@ -31,10 +51,12 @@ def find_anomalies(df: pd.DataFrame) -> list[Anomaly]:
         score = (latest - typical) / scale
         if abs(score) >= 3.5:
             found.append(Anomaly(
-                segment=f"{region} / {product}"[:60], latest=latest, typical=typical,
+                segment=f"{region} / {product}"[:60], latest=actual,
+                typical=typical * factor,
                 score=round(score, 1), severity="high" if abs(score) >= 6 else "medium",
-                reason=f"{latest:,.0f} against a typical {typical:,.0f} "
-                       f"over {len(history)} months"))
+                reason=f"{actual:,.0f} against a typical {typical * factor:,.0f} "
+                       f"over {len(history)} months"
+                       + (" (adjusted for season)" if adjusted else "")))
     return sorted(found, key=lambda a: -abs(a.score))[:5]
 
 

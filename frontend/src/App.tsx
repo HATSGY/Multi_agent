@@ -90,7 +90,7 @@ function Workspace() {
       <main>
         <section className="card no-print">
           <h2>New analysis</h2>
-          <input type="file" accept=".csv,.xlsx" disabled={!!busy}
+          <input type="file" accept=".csv,.xlsx,.parquet" disabled={!!busy}
             onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
           {data && <>
             <p>{data.rows} rows. Check the column mapping:</p>

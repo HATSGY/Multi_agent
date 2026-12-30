@@ -26,6 +26,7 @@ class DataEngineerOutput(Output):
     df: pd.DataFrame | None = None
     notes: list[str] = Field(default_factory=list)
     quality: QualityReport | None = None
+    customers: dict | None = None
 
 
 class AnalystInput(Contract):
@@ -104,6 +105,8 @@ class WriterInput(Contract):
     anomalies: list[Anomaly] = Field(default_factory=list)
     research: list[str] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
+    quality: QualityReport | None = None
+    customers: dict | None = None
 
 
 class WriterOutput(Output):

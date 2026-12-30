@@ -72,6 +72,20 @@ South". In rules mode nothing else catches these.
 - Not done: API response models are still plain dictionaries; row contents inside analytics
   tables are not typed.
 
+## Phase 2: data and analytics
+
+Added Parquet upload, a quality score with listed penalties, year on year, one change point,
+customer lifecycle segments and season-adjusted anomalies.
+
+Seasonal benchmark (`python -m evaluation.run`, 20 synthetic three-year files with a December
+peak): the earlier detector had 0 hits on 10 planted falls and 100 false alarms; the adjusted one
+had 10 hits and none. The season in this data is very regular, so real files will do worse.
+
+Limits: the quality score weights are a judgement, not a standard. Adjustment uses one factor per
+month from total revenue, so products with their own season are not handled. Only one change point
+is found. Customer segments need a customer column and cover this file only; identities are not
+put in reports or sent to the LLM. Dataset versioning is left for Phase 5.
+
 ## Open correctness and AI reliability problems
 
 - Code review is keyword matching; it does not understand meaning.
@@ -80,7 +94,7 @@ South". In rules mode nothing else catches these.
 - No output token limit or prompt version.
 - Research returns links only: no stored source records, dates, relevance or deduplication.
   The React view does not show them.
-- Anomaly detection ignores seasonality and missed every 15% fall in the evaluation.
+- Anomaly detection missed every 15% fall in the evaluation.
 
 ## Security risks (read)
 
@@ -106,7 +120,7 @@ South". In rules mode nothing else catches these.
 
 ## Missing against the target specification
 
-Parquet, data-quality score, dataset versions, YoY, customer segmentation, change points,
+Dataset versions,
 human approval, feedback, timeouts per agent, background jobs, organisations and roles, PDF/CSV
 export from the server, OpenTelemetry, readiness endpoint, API versioning, most requested screens
 and documents.
@@ -116,7 +130,7 @@ and documents.
 1. **Research and evidence (rest of Phase 4):** stored sources with dates, structured claims, a
    measured reviewer evaluation with cases written by someone else.
 2. **Core structure (1):** done, see above.
-3. **Data and analytics (2):** quality score, Parquet, YoY, seasonal anomaly baseline.
+3. **Data and analytics (2):** done, see above.
 4. **Orchestration and jobs (3, 5):** background worker, idempotency, timeouts, approval step.
    A database-backed queue avoids adding Redis until load requires it.
 5. **Organisations, roles, object storage, retention (5, 6).**

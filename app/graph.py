@@ -28,6 +28,7 @@ class State(TypedDict, total=False):
     mapping: dict
     dayfirst: bool
     quality: Any
+    customers: dict | None
     anomalies: list
     analytics: dict
     research: list[str]

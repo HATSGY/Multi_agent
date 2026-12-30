@@ -85,6 +85,8 @@ def prepare(raw: pd.DataFrame, mapping: dict[str, str],
 
 
 def parse_dates(col: pd.Series, dayfirst: bool) -> pd.Series:
+    if isinstance(col.dtype, pd.DatetimeTZDtype):
+        return col.dt.tz_localize(None)  # keep the local calendar date
     if pd.api.types.is_datetime64_any_dtype(col):
         return col
     text = col.astype("string").str.strip()

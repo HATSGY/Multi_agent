@@ -49,6 +49,15 @@ export default function Results({ run }: { run: Run }) {
           </LineChart>
         </ResponsiveContainer>
         <p>{r.analytics.trend} {r.analytics.seasonality}</p>
+        {r.analytics.year_on_year && <p>
+          Year on year against {r.analytics.year_on_year.compared_with}:{" "}
+          {Math.round(r.analytics.year_on_year.change).toLocaleString()}
+          {r.analytics.year_on_year.pct != null && ` (${r.analytics.year_on_year.pct.toFixed(1)}%)`}
+        </p>}
+        {r.analytics.change_point && <p>
+          Lasting shift from {r.analytics.change_point.month}:{" "}
+          {r.analytics.change_point.pct.toFixed(1)}% in average monthly revenue.
+        </p>}
       </section>
       <section className="card">
         <h2>Revenue by region, latest month</h2>
@@ -59,6 +68,21 @@ export default function Results({ run }: { run: Run }) {
           </BarChart>
         </ResponsiveContainer>
       </section>
+      {r.customers && <section className="card">
+        <h2>Customers, {r.customers.month}</h2>
+        <table><tbody>{r.customers.segments.map((s) => (
+          <tr key={s.segment}><td>{s.segment}{s.segment === "lapsed" && " (previous month revenue)"}</td>
+            <td>{s.customers}</td><td>{Math.round(s.revenue).toLocaleString()}</td></tr>
+        ))}</tbody></table>
+        {r.customers.top_fifth_share != null &&
+          <p>Top fifth of customers: {r.customers.top_fifth_share}% of revenue.</p>}
+      </section>}
+      {r.quality && <section className="card">
+        <h2>Data quality: {r.quality.score}/100</h2>
+        {Object.entries(r.quality.penalties).map(([why, points]) => (
+          <p key={why}>{why}: -{points}</p>
+        ))}
+      </section>}
       <section className="card">
         <h2>Anomalies</h2>
         {r.anomalies.length === 0 && <p>None flagged.</p>}

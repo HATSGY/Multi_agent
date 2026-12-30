@@ -94,8 +94,8 @@ def login(form: OAuth2PasswordRequestForm = Depends(), db=Depends(get_db)):
 def upload(file: UploadFile, user=Depends(current_user), db=Depends(get_db)):
     throttle(f"upload:{user.id}")
     name = (file.filename or "")[-200:]
-    if not name.lower().endswith((".csv", ".xlsx")):
-        raise HTTPException(415, "Upload a .csv or .xlsx file")
+    if not name.lower().endswith((".csv", ".xlsx", ".parquet")):
+        raise HTTPException(415, "Upload a .csv, .xlsx or .parquet file")
     content = file.file.read(config.MAX_UPLOAD_BYTES + 1)
     if len(content) > config.MAX_UPLOAD_BYTES:
         raise HTTPException(413, "File is too large")
@@ -147,7 +147,9 @@ def start_run(dataset_id: int, body: NewRun, user=Depends(current_user), db=Depe
         result = {
             "report": out["report"], "facts": out["facts"], "analytics": out["analytics"],
             "anomalies": [a.model_dump() for a in out.get("anomalies", [])],
-            "approved": out["approved"], "review": out["review"], "mode": out["mode"]}
+            "approved": out["approved"], "review": out["review"], "mode": out["mode"],
+            "quality": out["quality"].model_dump() if out.get("quality") else None,
+            "customers": out.get("customers")}
         run.result = json.loads(json.dumps(
             result, default=lambda o: o.item() if hasattr(o, "item") else str(o)))
         run.tokens, run.status = out.get("tokens", 0), "done"

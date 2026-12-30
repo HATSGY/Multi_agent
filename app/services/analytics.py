@@ -3,6 +3,7 @@ import numpy as np
 import pandas as pd
 
 from app.schemas import Analytics
+from app.services.changepoint import change_point
 from app.services.forecasting import forecast
 
 
@@ -67,6 +68,15 @@ def price_volume_correlation(df: pd.DataFrame) -> list[str]:
     return lines[:5]
 
 
+def year_on_year(monthly: pd.Series) -> dict | None:
+    if len(monthly) < 13:
+        return None
+    current, past = float(monthly.iloc[-1]), float(monthly.iloc[-13])
+    return {"month": str(monthly.index[-1]), "compared_with": str(monthly.index[-13]),
+            "current": current, "previous": past, "change": current - past,
+            "pct": (current - past) / past * 100 if past > 0 else None}
+
+
 def analyse_history(df: pd.DataFrame) -> Analytics:
     monthly = monthly_revenue(df)
     totals = df.groupby(df["date"].dt.to_period("M"))[
@@ -77,7 +87,8 @@ def analyse_history(df: pd.DataFrame) -> Analytics:
     return {"monthly": series, "trend": trend(monthly), "seasonality": seasonality(monthly),
             "forecast": forecast(monthly),
             "regions": performance(df, "region"), "products": performance(df, "product"),
-            "correlations": price_volume_correlation(df)}
+            "correlations": price_volume_correlation(df),
+            "year_on_year": year_on_year(monthly), "change_point": change_point(monthly)}
 
 
 def report_lines(a: Analytics) -> list[str]:
@@ -90,4 +101,13 @@ def report_lines(a: Analytics) -> list[str]:
                      "picked on those months, so expect real error to be higher.")
     else:
         lines.append("- Forecast needs at least 6 months of data.")
+    yoy = a["year_on_year"]
+    if yoy:
+        percent = "" if yoy["pct"] is None else f" ({yoy['pct']:+.1f}%)"
+        lines.append(f"- Year on year, {yoy['month']} against {yoy['compared_with']}: "
+                     f"{yoy['change']:+,.0f}{percent}.")
+    shift = a["change_point"]
+    if shift:
+        lines.append(f"- Lasting shift from {shift['month']}: average monthly revenue moved "
+                     f"{shift['pct']:+.1f}%. This does not say why.")
     return lines + [f"- {c}" for c in a["correlations"]]

@@ -21,12 +21,19 @@ class Analytics(TypedDict):
     regions: list[dict[str, Any]]
     products: list[dict[str, Any]]
     correlations: list[str]
+    year_on_year: dict[str, Any] | None
+    change_point: dict[str, Any] | None
 
 
 class QualityReport(BaseModel):
     rows_in: int
     rows_out: int
     notes: list[str]
+    rows_dropped: int = 0
+    duplicates: int = 0
+    missing: dict[str, int] = {}
+    penalties: dict[str, float] = {}
+    score: int = 100
 
 
 class Anomaly(BaseModel):
