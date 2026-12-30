@@ -29,7 +29,7 @@ def test_bad_output_is_refused():
     with pytest.raises(ValidationError):
         c.ReviewerOutput(approved="perhaps", feedback=[], review="")
     with pytest.raises(ValidationError):
-        c.ResearchOutput(research=[], surprise=1)
+        c.ResearchOutput(sources=[], surprise=1)
 
 
 def test_streamed_updates_match_what_the_dashboard_reads(monkeypatch):

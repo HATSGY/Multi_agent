@@ -25,6 +25,31 @@ class Analytics(TypedDict):
     change_point: dict[str, Any] | None
 
 
+class Source(BaseModel):
+    fact_id: str
+    url: str
+    title: str
+    domain: str
+    published: str | None
+    retrieved: str
+    relevance: str
+    score: float | None = None
+
+
+class RecommendationDetail(BaseModel):
+    problem: str
+    action: str
+    evidence: list[str]
+    impact: str
+    priority: Literal["high", "medium", "low"]
+    confidence: Literal["high", "medium", "low"]
+    confidence_basis: str
+    expected_outcome: str
+    risks: list[str]
+    verification: str
+    sources: list[str]
+
+
 class QualityReport(BaseModel):
     rows_in: int
     rows_out: int

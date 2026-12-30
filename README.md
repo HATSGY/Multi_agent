@@ -76,6 +76,10 @@ header with a run request to make retries safe. Approved recommendations stay *p
 account owner approves or rejects them with `POST /v1/runs/{id}/decision`.
 After pulling this change run `alembic upgrade head` (Docker Compose does it on start).
 
+Each approved recommendation states its problem, evidence, impact, priority, confidence, risks and
+how to check it, all computed by code. With `TAVILY_API_KEY` set, sources are listed with dates and
+the finding they relate to; the product or region name is sent to Tavily, never sales figures.
+
 Paths are served under `/v1` on the API (`/api/v1` through the web proxy). The old unversioned
 paths still work.
 

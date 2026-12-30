@@ -98,14 +98,25 @@ the run, not a pause inside the graph, and only the owner can give it (roles are
 still execute inside the HTTP request; a background worker is planned with Phase 5. Streamlit has
 no approval step.
 
+## Phase 4: research and recommendations
+
+Sources are stored with the run (URL, domain, publication date if the service gives one, retrieval
+date, linked fact, why it matched), filtered to pages that mention the segment and deduplicated.
+Each approved recommendation carries computed problem, impact, priority, confidence, risks and a
+check. **Not run against the live Tavily or Gemini APIs.**
+
+Limits: relevance is a name match, so a page about something else with the same word can pass.
+Basic web search often gives no publication date. Priority and confidence use simple thresholds
+that have not been validated. Expected outcome is deliberately not estimated. Sources are kept in
+the run's JSON; a separate table belongs to Phase 5. The reviewer has not been measured on cases
+written by someone else.
+
 ## Open correctness and AI reliability problems
 
 - Code review is keyword matching; it does not understand meaning.
 - In rules mode the reviewer only checks the rules' own output.
 - The LLM reviewer uses the same model as the strategist.
 - No output token limit or prompt version.
-- Research returns links only: no stored source records, dates, relevance or deduplication.
-  The React view does not show them.
 - Anomaly detection missed every 15% fall in the evaluation.
 
 ## Security risks (read)
@@ -126,7 +137,7 @@ no approval step.
 - `/runs` is capped at 50, not paged.
 - Files are re-parsed on every run; the row limit applies after the whole file is loaded.
 - `evaluate.py` duplicates part of `evaluation/`. Streamlit duplicates the React UI.
-- The React UI extracts recommendations by splitting the Markdown report.
+- Runs saved before Phase 4 still show recommendations split from the Markdown report.
 - Python dependencies have no lock file for transitive packages.
 - Logs are plain text; there is no tracing.
 

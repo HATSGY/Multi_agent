@@ -23,7 +23,7 @@ def start(client, auth, key=None, **body):  # noqa: F811
 def slow(seconds):
     def agent(inp):
         time.sleep(seconds)
-        return c.ResearchOutput(research=["late"])
+        return c.ResearchOutput(sources=[], research_note="late")
     return agent
 
 
@@ -31,7 +31,7 @@ def test_slow_optional_agent_is_skipped_over(monkeypatch):
     monkeypatch.setenv("AGENT_TIMEOUT_SECONDS", "0.05")
     node = run_agent("research", slow(0.5), c.ResearchInput, optional=True)
     out = node({"facts": {}})
-    assert "research" not in out
+    assert "research_note" not in out
     assert out["trace"][-1]["error"] == "AgentTimeout"
 
 
@@ -47,7 +47,7 @@ def test_run_id_reaches_the_agent_thread():
 
     def agent(inp):
         seen.append((RUN_ID.get(), threading.current_thread() is threading.main_thread()))
-        return c.ResearchOutput(research=[])
+        return c.ResearchOutput(sources=[])
     token = RUN_ID.set("77")
     run_agent("research", agent, c.ResearchInput)({"facts": {}})
     RUN_ID.reset(token)

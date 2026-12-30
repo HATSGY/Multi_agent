@@ -133,3 +133,12 @@ def test_parquet_upload_and_new_result_fields(client):
     assert run["result"]["customers"] is None
     bad = {"file": ("x.parquet", b"not parquet")}
     assert client.post("/v1/datasets", files=bad, headers=auth).status_code == 422
+
+
+def test_run_returns_recommendation_details(client):
+    auth = signin(client, "rhea")
+    with open("data/sample.csv", "rb") as file:
+        data = client.post("/v1/datasets", files={"file": ("s.csv", file)}, headers=auth).json()
+    result = client.post(f"/v1/datasets/{data['id']}/runs", json={}, headers=auth).json()["result"]
+    assert result["recommendations"][0]["verification"]
+    assert result["sources"] == [] and "no search key" in result["research_note"]

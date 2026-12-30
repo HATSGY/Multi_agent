@@ -99,7 +99,19 @@ export default function Results({ run, busy, onDecide }: Props) {
         <h2>Recommendations</h2>
         <p><span className={r.approved ? "ok" : "error"}>{r.approved ? "Passed review" : "Not approved"}</span>
           {" "}· {r.mode} · {r.review}</p>
-        {advice.map((line, i) => <p key={i}>{line}</p>)}
+        {r.recommendations
+          ? r.recommendations.map((d, i) => <article key={i}>
+              <h3>{d.action}</h3>
+              <p><b>Priority:</b> {d.priority} · <b>Confidence:</b> {d.confidence}</p>
+              <p><b>Problem:</b> {d.problem}</p>
+              <p><b>Evidence:</b> {d.evidence.join("; ")}</p>
+              <p><b>Business impact:</b> {d.impact}</p>
+              <p><b>Expected outcome:</b> {d.expected_outcome}</p>
+              <p><b>Risks:</b> {d.risks.join(" ")}</p>
+              <p><b>How to check:</b> {d.verification}</p>
+              <small>{d.confidence_basis}</small>
+            </article>)
+          : advice.map((line, i) => <p key={i}>{line}</p>) /* runs saved before this change */}
         {run.decision === "pending" && <div className="no-print">
           <p>Review the evidence, then record your decision. It cannot be changed.</p>
           <input placeholder="Comment (optional)" maxLength={500} value={comment}
@@ -117,6 +129,18 @@ export default function Results({ run, busy, onDecide }: Props) {
           <tr key={id}><td>{id}</td><td>{f.label}</td><td>{f.value}</td></tr>
         ))}</tbody></table>
       </section>
+      {r.sources && <section className="card">
+        <h2>Research sources</h2>
+        {r.sources.length === 0 && <p>{r.research_note}</p>}
+        {r.sources.map((s) => (
+          <p key={s.url}>{s.fact_id}:{" "}
+            <a href={s.url} target="_blank" rel="noopener noreferrer">{s.title}</a>{" "}
+            <small>{s.domain} · published {s.published ?? "date not stated"} · retrieved {s.retrieved}
+              {" "}· {s.relevance}</small></p>
+        ))}
+        {r.sources.length > 0 && <p><small>Matched by name only. Not verified, not used in the
+          recommendations, and not proof of cause.</small></p>}
+      </section>}
       <section className="card">
         <h2>Agent timeline</h2>
         {run.steps.map((s, i) => (
