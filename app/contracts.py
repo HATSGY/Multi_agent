@@ -5,7 +5,14 @@ import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.llm import Strategy
-from app.schemas import Analytics, Anomaly, Fact, QualityReport
+from app.schemas import (
+    Analytics,
+    Anomaly,
+    Fact,
+    QualityReport,
+    RecommendationDetail,
+    Source,
+)
 
 
 class Contract(BaseModel):
@@ -55,7 +62,8 @@ class ResearchInput(Contract):
 
 
 class ResearchOutput(Output):
-    research: list[str]
+    sources: list[Source]
+    research_note: str = ""
 
 
 class StrategistInput(Contract):
@@ -103,7 +111,8 @@ class WriterInput(Contract):
     attempts: int
     fallback: str = ""
     anomalies: list[Anomaly] = Field(default_factory=list)
-    research: list[str] = Field(default_factory=list)
+    sources: list[Source] = Field(default_factory=list)
+    research_note: str = "Not performed: the research step failed."
     notes: list[str] = Field(default_factory=list)
     quality: QualityReport | None = None
     customers: dict | None = None
@@ -111,3 +120,4 @@ class WriterInput(Contract):
 
 class WriterOutput(Output):
     report: str
+    recommendations: list[RecommendationDetail] = Field(default_factory=list)

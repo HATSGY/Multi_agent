@@ -12,6 +12,12 @@ export type Run = RunSummary & {
   result: null | {
     report: string; approved: boolean; review: string; mode: string;
     facts: Record<string, { label: string; value: string }>;
+    recommendations?: { problem: string; action: string; evidence: string[]; impact: string;
+      priority: string; confidence: string; confidence_basis: string; expected_outcome: string;
+      risks: string[]; verification: string; sources: string[] }[];
+    sources?: { fact_id: string; url: string; title: string; domain: string;
+      published: string | null; retrieved: string; relevance: string }[];
+    research_note?: string;
     // older saved runs have none of the optional fields
     quality?: null | { score: number; penalties: Record<string, number> };
     customers?: null | { month: string; top_fifth_share: number | null;

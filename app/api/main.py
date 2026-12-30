@@ -190,7 +190,10 @@ def start_run(dataset_id: int, body: NewRun, user=Depends(current_user), db=Depe
             "anomalies": [a.model_dump() for a in out.get("anomalies", [])],
             "approved": out["approved"], "review": out["review"], "mode": out["mode"],
             "quality": out["quality"].model_dump() if out.get("quality") else None,
-            "customers": out.get("customers")}
+            "customers": out.get("customers"),
+            "recommendations": [d.model_dump() for d in out["recommendations"]],
+            "sources": [s.model_dump() for s in out.get("sources", [])],
+            "research_note": out.get("research_note", "")}
         run.result = json.loads(json.dumps(
             result, default=lambda o: o.item() if hasattr(o, "item") else str(o)))
         run.tokens, run.status = out.get("tokens", 0), "done"

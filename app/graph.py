@@ -63,7 +63,9 @@ class State(TypedDict, total=False):
     customers: dict | None
     anomalies: list
     analytics: dict
-    research: list[str]
+    sources: list
+    research_note: str
+    recommendations: list
     notes: list[str]
     facts: dict
     strategy: Strategy
@@ -90,6 +92,8 @@ def describe(name: str, out: dict) -> str:
         return f"{len(out['df'])} clean rows, {len(out['notes'])} notes"
     if name == "analyst":
         return f"{len(out['facts'])} measured facts"
+    if name == "research" and out.get("sources"):
+        return f"{len(out['sources'])} sources"
     if name == "anomaly":
         return f"{len(out.get('anomalies', []))} anomalies"
     if name == "strategist" and "strategy" in out:
