@@ -10,7 +10,7 @@ from app.agents.anomaly import anomaly
 from app.agents.data_engineer import data_engineer
 from app.analysis import analyse
 from app.llm import Recommendation, Strategy, gemini_strategy
-from app.llm_reviewer import llm_review
+from app.llm_reviewer import figures, llm_review
 from app.manager import focus_facts
 from app.research import research_section
 from app.schemas import AgentStep
@@ -98,7 +98,9 @@ def check(strategy: Strategy, facts: dict) -> list[str]:
         for f in facts.values():
             if any(c.isalpha() for c in f.get("name", "")):
                 bare = bare.replace(f["name"], "")
-        claim = bare.replace(r.action, "", 1).lower()
+        if ID.search(r.action):
+            errors.append(f"Recommendation {i}: puts a figure inside the action")
+        claim = bare.lower()
         fell = any(facts.get(k, {}).get("raw", 0) < 0 for k in r.evidence)
         if fell and re.search(r"\b(rose|risen|increased|grew|grown|doubled|tripled)\b", claim):
             errors.append(f"Recommendation {i}: says a rise where the evidence shows a fall")
@@ -137,7 +139,7 @@ def writer(s: State):
     if s["approved"]:
         lines += ["## Recommendations", ""]
         for r in s["strategy"].recommendations:
-            lines += [f"- **{fill(r.action).rstrip('.')}.** {fill(r.reason)} (Evidence: {', '.join(r.evidence)})"]
+            lines += [f"- **{fill(r.action).rstrip('.')}.** {fill(r.reason) or figures(r, facts)} (Evidence: {', '.join(r.evidence)})"]
     if s.get("anomalies"):
         lines += ["", "## Anomalies", ""]
         lines += [f"- {a.severity.upper()} {a.segment.replace('|', '/')}: {a.reason} "

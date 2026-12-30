@@ -25,13 +25,20 @@ def ask(facts: dict, recs: list[str]) -> tuple[list[str], int]:
     return Review.model_validate_json(text).problems, tokens
 
 
+def figures(rec, facts: dict) -> str:
+    """The cited facts, each with its own label, written by code."""
+    return "; ".join(f"{facts[k]['label']}: {facts[k]['value']}"
+                     for k in rec.evidence if k in facts)
+
+
 def llm_review(state) -> dict:
     facts = state["facts"]
 
     def fill(text):
         return re.sub(r"\{(\w+)\}", lambda m: facts.get(m[1], {}).get("value", m[0]), text)
 
-    recs = [fill(f"{r.action}. {r.reason}") for r in state["strategy"].recommendations]
+    recs = [f"{r.action} | {fill(r.reason) or figures(r, facts)}"
+            for r in state["strategy"].recommendations]
     try:
         problems, used = ask(facts, recs)
     except Exception:  # quota or server error: say the review did not happen

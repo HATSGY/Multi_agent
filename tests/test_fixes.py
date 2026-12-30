@@ -6,6 +6,7 @@ from app.adapter import adapt, guess
 from app.analysis import DataError, to_number
 from app.graph import check
 from app.llm import Recommendation, Strategy
+from app.llm_reviewer import figures
 
 
 def sales(**extra):
@@ -46,3 +47,10 @@ def test_spelled_out_number_rejected():
     bad = Recommendation(action="Examine the mix", reason="It changed by fifty-four thousand",
                          evidence=["A"])
     assert check(Strategy(recommendations=[bad]), {"A": {"raw": 1}})
+
+
+def test_figures_come_from_labels(monkeypatch):
+    facts = {"VOLUME": {"label": "Effect of units sold", "value": "-126,000.00", "raw": -126000}}
+    rec = Recommendation(action="Check unit sales", evidence=["VOLUME"])
+    assert check(Strategy(recommendations=[rec]), facts) == []
+    assert figures(rec, facts) == "Effect of units sold: -126,000.00"
