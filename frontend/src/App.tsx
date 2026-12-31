@@ -46,6 +46,33 @@ function Workspace() {
   const [busy, setBusy] = useState("");
   const [metrics, setMetrics] = useState<Metrics>();
   const [error, setError] = useState("");
+  const [page, setPage] = useState(location.hash.slice(1));
+  const [loaded, setLoaded] = useState(false);
+  const runId = page.startsWith("run-") ? Number(page.slice(4)) : 0;
+
+  useEffect(() => {
+    const move = () => { setPage(location.hash.slice(1)); setError(""); };
+    addEventListener("hashchange", move);
+    return () => removeEventListener("hashchange", move);
+  }, []);
+  // opens the run named in the address, and follows it while it is still working
+  useEffect(() => {
+    if (!runId) return;
+    let stopped = false;
+    let timer = 0;
+    const load = async () => {
+      try {
+        const next = await api<Run>(`/runs/${runId}`);
+        if (stopped) return;
+        setRun(next);
+        if (next.status === "queued" || next.status === "running") timer = window.setTimeout(load, 2000);
+      } catch (err) {
+        if (!stopped) setError((err as Error).message);
+      }
+    };
+    load();
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [runId]);
 
   const loadHistory = async () => {
     setHistory(await api<RunSummary[]>("/runs"));
@@ -63,7 +90,7 @@ function Workspace() {
     setBusy("");
   }
   useEffect(() => {
-    attempt("", async () => { setMe(await api<Me>("/me")); await loadHistory(); });
+    attempt("", async () => { setMe(await api<Me>("/me")); await loadHistory(); setLoaded(true); });
   }, []);
 
   const upload = (file: File) => attempt("Uploading…", async () => {
@@ -90,26 +117,46 @@ function Workspace() {
     // keep the key while the first request is still running on the server
     if (result.status === "done" || result.status === "failed") pending.current = { request: "", key: "" };
     setRun(result);
+    location.hash = `run-${result.id}`;
     await loadHistory();
   });
+
+  const list = (runs: RunSummary[]) => runs.length === 0
+    ? <p>No analyses yet. <a href="#new">Start one</a>.</p>
+    : <div className="scroll"><table>
+        <thead><tr><th>Run</th><th>Question</th><th>Status</th><th>Created</th></tr></thead>
+        <tbody>{runs.map((r) => (
+          <tr key={r.id}><td><a href={`#run-${r.id}`}>#{r.id}</a></td><td>{r.question}</td>
+            <td className={r.status === "failed" ? "error" : ""}>{r.status}</td>
+            <td>{new Date(r.created_at).toLocaleString()}</td></tr>
+        ))}</tbody>
+      </table></div>;
+  const link = (to: string, label: string) =>
+    <a href={`#${to}`} aria-current={page === to ? "page" : undefined}>{label}</a>;
 
   return (
     <div className="shell">
       <aside>
         <h2>BI Crew</h2>
-        <h3>Past runs</h3>
-        {history.map((r) => (
-          <button key={r.id} className="ghost" disabled={!!busy}
-            onClick={() => attempt("Loading…", async () => setRun(await api<Run>(`/runs/${r.id}`)))}>
-            #{r.id} {r.question} · {r.status}
-          </button>
-        ))}
-        <button onClick={() => { token.clear(); location.reload(); }}>Sign out</button>
+        <nav aria-label="Main">
+          {link("", "Dashboard")}
+          {me && me.role !== "viewer" && link("new", "New analysis")}
+          {link("runs", "Runs and reports")}
+          {link("account", "Account")}
+        </nav>
+        <button onClick={() => { token.clear(); location.href = location.pathname; }}>Sign out</button>
       </aside>
       <main>
-        {me?.role === "viewer" && <p>You can read this organisation's reports.</p>}
-        {(!me || me.role === "viewer") && error && <p className="error">{error}</p>}
-        {me && me.role !== "viewer" && <section className="card no-print">
+        {!loaded && !error && <p role="status">Loading…</p>}
+        {page !== "new" && error && <p className="error" role="alert">{error}</p>}
+        {page === "" && loaded && <>
+          <section className="card"><h2>Recent runs</h2>{list(history.slice(0, 5))}</section>
+          {metrics && metrics.runs > 0 && <Performance m={metrics} />}
+        </>}
+        {page === "runs" && loaded && <section className="card">
+          <h2>Runs and reports</h2>{list(history)}
+        </section>}
+        {page === "new" && me && me.role !== "viewer" && <section className="card no-print">
           <h2>New analysis</h2>
           <input type="file" accept=".csv,.xlsx,.parquet" disabled={!!busy}
             onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
@@ -144,15 +191,15 @@ function Workspace() {
             <input value={question} maxLength={500} onChange={(e) => setQuestion(e.target.value)} />
             <button disabled={!!busy || !question} onClick={analyse}>Run agents</button>
           </>}
-          {busy && <p>{busy}</p>}
-          {error && <p className="error">{error}</p>}
+          {busy && <p role="status">{busy}</p>}
+          {error && <p className="error" role="alert">{error}</p>}
         </section>}
-        {run && <Results key={run.id} run={run} busy={!!busy} canDecide={me?.role === "admin"}
+        {runId > 0 && run?.id !== runId && !error && <p role="status">Loading run…</p>}
+        {runId > 0 && run?.id === runId && <Results key={run.id} run={run} busy={!!busy} canDecide={me?.role === "admin"}
           onDecide={(decision, comment) => attempt("Saving…", async () =>
             setRun(await api<Run>(`/runs/${run.id}/decision`,
               { method: "POST", body: JSON.stringify({ decision, comment }) })))} />}
-        {metrics && metrics.runs > 0 && <Performance m={metrics} />}
-        {me && <Account me={me} onDeleted={() => { setRun(undefined); setData(undefined);
+        {page === "account" && me && <Account me={me} onDeleted={() => { setRun(undefined); setData(undefined);
           attempt("", loadHistory); }} />}
       </main>
     </div>
