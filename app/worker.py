@@ -5,7 +5,7 @@ import time
 
 from sqlalchemy import select, update
 
-from app.core import config
+from app.core import config, logs
 from app.db.models import Run, now
 from app.db.session import Session
 from app.services.crypto import cipher
@@ -46,8 +46,7 @@ def work_once(sessions=Session) -> bool:
 
 
 def main():
-    logging.basicConfig(level=logging.INFO,
-                        format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    logs.setup()
     config.agent_timeout()
     config.retention_days()
     cipher()

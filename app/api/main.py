@@ -26,7 +26,7 @@ from app.api import accounts
 from app.api.common import Page, attempts, audit, throttle
 from app.api.hardening import harden
 from app.api.security import current_user, require
-from app.core import config
+from app.core import config, logs
 from app.db.models import (
     AgentStep,
     Dataset,
@@ -42,7 +42,7 @@ from app.services.execution import execute
 from app.services.export import recommendations_csv
 from app.services.maintenance import delete_dataset, purge_expired, recover_interrupted
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+logs.setup()
 log = logging.getLogger("api")
 
 
