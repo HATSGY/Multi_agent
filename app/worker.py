@@ -8,6 +8,7 @@ from sqlalchemy import select, update
 from app.core import config
 from app.db.models import Run, now
 from app.db.session import Session
+from app.services.crypto import cipher
 from app.services.execution import execute
 from app.services.maintenance import purge_expired, recover_interrupted
 
@@ -49,6 +50,7 @@ def main():
                         format="%(asctime)s %(levelname)s %(name)s %(message)s")
     config.agent_timeout()
     config.retention_days()
+    cipher()
     stopping: list[int] = []
     for name in (signal.SIGINT, signal.SIGTERM):  # finish the current run, then leave
         signal.signal(name, lambda number, frame: stopping.append(number))

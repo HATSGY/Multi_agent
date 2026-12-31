@@ -63,3 +63,13 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   return data as T;
 }
+
+export async function downloadFile(path: string, filename: string) {
+  const res = await fetch(`/api/v1${path}`, { headers: { Authorization: `Bearer ${token.get()}` } });
+  if (!res.ok) throw new Error(`Download failed (${res.status})`);
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(await res.blob());
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}

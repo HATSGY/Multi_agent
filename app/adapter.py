@@ -47,10 +47,20 @@ def read_parquet(file) -> pd.DataFrame:
     return table.to_pandas(date_as_object=False, ignore_metadata=True)
 
 
+def check_text(file):
+    """A .csv name proves nothing: refuse binary content."""
+    file.seek(0)
+    head = file.read()
+    file.seek(0)
+    if head.startswith((b"PK\x03\x04", b"%PDF", b"\x89PNG", b"MZ", b"\x7fELF")) or b"\0" in head:
+        raise DataError("This is not a text CSV file (save UTF-16 files as UTF-8)")
+
+
 def read_file(file) -> pd.DataFrame:
     if file.name.lower().endswith(".parquet"):
         return read_parquet(file)
     if file.name.lower().endswith("csv"):
+        check_text(file)
         for encoding in ("utf-8-sig", "cp1252"):
             try:
                 file.seek(0)

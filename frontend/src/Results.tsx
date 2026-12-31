@@ -3,7 +3,7 @@ import {
   XAxis, YAxis
 } from "recharts";
 import { useState } from "react";
-import { Run } from "./api";
+import { downloadFile, Run } from "./api";
 
 const KPIS = ["REV_CUR", "REV_CHANGE", "REV_PCT", "PROFIT_CUR"];
 
@@ -112,6 +112,9 @@ export default function Results({ run, busy, canDecide, onDecide }: Props) {
               <small>{d.confidence_basis}</small>
             </article>)
           : advice.map((line, i) => <p key={i}>{line}</p>) /* runs saved before this change */}
+        {!!r.recommendations?.length && <button className="ghost no-print"
+          onClick={() => downloadFile(`/runs/${run.id}/recommendations.csv`, `run-${run.id}.csv`)
+            .catch((e: Error) => alert(e.message))}>Download CSV</button>}
         {run.decision === "pending" && !canDecide && <p>Waiting for an admin to review.</p>}
         {run.decision === "pending" && canDecide && <div className="no-print">
           <p>Review the evidence, then record your decision. It cannot be changed.</p>

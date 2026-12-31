@@ -1,10 +1,11 @@
-"""Password hashing (scrypt) and signed, expiring login tokens."""
+"""Password hashing (Argon2id) and signed, expiring login tokens."""
 import hashlib
 import hmac
-import os
 import time
 
 import jwt
+from argon2 import PasswordHasher
+from argon2.exceptions import Argon2Error, InvalidHashError
 from fastapi import Depends, HTTPException
 from fastapi.security import OAuth2PasswordBearer
 
@@ -15,15 +16,31 @@ from app.db.session import get_db
 bearer = OAuth2PasswordBearer(tokenUrl="v1/auth/login")
 
 
-def hash_password(password: str, salt: bytes | None = None) -> str:
-    salt = salt or os.urandom(16)
+hasher = PasswordHasher()  # Argon2id
+
+
+def hash_password(password: str) -> str:
+    return hasher.hash(password)
+
+
+def scrypt_hash(password: str, salt: bytes) -> str:
+    """The earlier format, kept so existing accounts can still sign in."""
     digest = hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1)
     return f"{salt.hex()}:{digest.hex()}"
 
 
 def verify(password: str, stored: str) -> bool:
-    salt = bytes.fromhex(stored.split(":")[0])
-    return hmac.compare_digest(hash_password(password, salt), stored)
+    try:
+        if stored.startswith("$argon2"):
+            return hasher.verify(stored, password)
+        salt = bytes.fromhex(stored.split(":")[0])
+    except (Argon2Error, InvalidHashError, ValueError):
+        return False
+    return hmac.compare_digest(scrypt_hash(password, salt), stored)
+
+
+def outdated(stored: str) -> bool:
+    return not stored.startswith("$argon2") or hasher.check_needs_rehash(stored)
 
 
 def make_token(user: User) -> str:
@@ -33,8 +50,10 @@ def make_token(user: User) -> str:
 
 def current_user(token: str = Depends(bearer), db=Depends(get_db)) -> User:
     try:
-        claims = jwt.decode(token, config.jwt_secret(), algorithms=["HS256"])
-        user = db.get(User, int(claims["sub"]))
+        claims = jwt.decode(token, config.jwt_secret(), algorithms=["HS256"],
+                            options={"require": ["exp", "sub"]})
+        user_id = int(claims["sub"])
+        user = db.get(User, user_id) if 0 < user_id < 2**31 else None
         # read on every call, so a removed account or changed password applies at once
         if user and (not user.active or user.token_version != claims.get("ver", 0)):
             user = None

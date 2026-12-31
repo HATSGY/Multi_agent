@@ -77,3 +77,7 @@ def retention_days() -> int:
     if days < 0:
         raise RuntimeError("DATA_RETENTION_DAYS cannot be negative")
     return days
+
+
+def data_key() -> str:
+    return os.getenv("DATA_ENCRYPTION_KEY", "")

@@ -65,7 +65,7 @@ cd frontend && npm ci && npm run dev    # second terminal, Node.js 22+
 python -m pytest && python -m ruff check . && python -m mypy
 ```
 
-The earlier Streamlit view still runs: `python -m streamlit run dashboard.py`.
+The image now starts the API by default; the earlier Streamlit view still runs: `python -m streamlit run dashboard.py`.
 
 ## API
 
@@ -105,6 +105,14 @@ work inside the request and needs no worker. Start more workers for more runs at
 Admins delete a file, and every report made from it, with `DELETE /v1/datasets/{id}`. Set
 `DATA_RETENTION_DAYS` to delete old uploads automatically (0, the default, keeps them). Audit log
 entries are kept. `python scripts/smoke.py http://127.0.0.1:8080/api/v1` checks a running setup.
+
+### Security notes
+
+Passwords use Argon2id. Set `DATA_ENCRYPTION_KEY` to encrypt uploaded files in the database; keep
+the key separately from backups, because losing it loses the files. Reports and results are not
+encrypted. `GET /v1/runs/{id}/recommendations.csv` exports advice with spreadsheet formulas
+neutralised. **Serve it over HTTPS** (a reverse proxy in front of the web container) before anyone
+other than you can reach it.
 
 Paths are served under `/v1` on the API (`/api/v1` through the web proxy). The old unversioned
 paths still work.
