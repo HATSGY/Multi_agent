@@ -61,3 +61,19 @@ def agent_timeout() -> float:
 
 
 STALE_RUN_SECONDS = 3600  # a run still "running" after this was interrupted
+
+
+def run_mode() -> str:
+    """inline: the request does the work. worker: it is queued for app.worker."""
+    mode = os.getenv("RUN_MODE") or "inline"
+    if mode not in ("inline", "worker"):
+        raise RuntimeError("RUN_MODE must be inline or worker")
+    return mode
+
+
+def retention_days() -> int:
+    """Uploads older than this are deleted. 0 keeps them."""
+    days = int(os.getenv("DATA_RETENTION_DAYS") or 0)
+    if days < 0:
+        raise RuntimeError("DATA_RETENTION_DAYS cannot be negative")
+    return days

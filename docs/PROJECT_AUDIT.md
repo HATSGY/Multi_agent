@@ -119,8 +119,11 @@ which gives each existing account its own organisation). Verified: tenancy tests
 organisation check is removed; migration with existing data on PostgreSQL; 20 concurrent
 two-admin demotions each left one admin.
 
-**Not done from the specification:** background job queue, dataset versions, object storage,
-data retention and deletion, encryption at rest, tested backup and restore, separate KPI,
+A later step added a PostgreSQL-backed job queue and worker, deletion of a file with everything
+made from it, and optional retention (migration `0005`). Verified: three workers ran nine queued
+runs once each.
+
+**Not done from the specification:** dataset versions, object storage, encryption at rest, tested backup and restore, separate KPI,
 anomaly, report and feedback tables, PostgreSQL row-level security (isolation is enforced in
 application code only).
 
@@ -135,7 +138,7 @@ application code only).
 ## Security risks (read)
 
 - Isolation is by organisation, enforced in application code only.
-- Uploaded files are unencrypted in the database, with no deletion or retention.
+- Uploaded files are unencrypted in the database. Deletion does not reach database backups.
 - Rate limiting is per process, in memory, and its keys are never removed (reproduced).
 - Tokens are kept in `sessionStorage`; only password change or removal revokes them.
 - Registration is open by default.
@@ -146,7 +149,7 @@ application code only).
 
 ## Performance and technical debt
 
-- Runs execute inside the HTTP request; a killed process leaves a run `running`.
+- In `inline` mode runs execute inside the HTTP request. A killed run is marked failed after an hour.
 - Files are re-parsed on every run; the row limit applies after the whole file is loaded.
 - `evaluate.py` duplicates part of `evaluation/`. Streamlit duplicates the React UI.
 - Runs saved before Phase 4 still show recommendations split from the Markdown report.
@@ -156,7 +159,7 @@ application code only).
 ## Missing against the target specification
 
 Dataset versions,
-background jobs, PDF/CSV
+PDF/CSV
 export from the server, OpenTelemetry, readiness endpoint, API versioning, most requested screens
 and documents.
 
@@ -168,7 +171,7 @@ and documents.
 3. **Data and analytics (2):** done, see above.
 4. **Orchestration and jobs (3, 5):** background worker, idempotency, timeouts, approval step.
    A database-backed queue avoids adding Redis until load requires it.
-5. **Object storage, retention, background jobs (rest of 5) and security (6).**
+5. **Object storage (rest of 5) and security (6).**
 6. **UI screens, tracing, evaluation (7, 8).**
 7. **Deployment and documentation (9, 10).**
 

@@ -80,9 +80,15 @@ function Workspace() {
     if (pending.current.request !== request)
       pending.current = { request, key: `${Date.now()}-${Math.random().toString(36).slice(2)}` };
     const headers = { "Idempotency-Key": pending.current.key };
-    const result = await api<Run>(`/datasets/${data!.id}/runs`, { method: "POST", body, headers });
+    let result = await api<Run>(`/datasets/${data!.id}/runs`, { method: "POST", body, headers });
+    // with a worker the run is queued, so wait for it (about ten minutes at most)
+    for (let i = 0; i < 400 && (result.status === "queued" || result.status === "running"); i++) {
+      setBusy(result.status === "queued" ? "Waiting for a worker…" : "Agents are working…");
+      await new Promise((done) => setTimeout(done, 1500));
+      result = await api<Run>(`/runs/${result.id}`);
+    }
     // keep the key while the first request is still running on the server
-    if (result.status !== "running") pending.current = { request: "", key: "" };
+    if (result.status === "done" || result.status === "failed") pending.current = { request: "", key: "" };
     setRun(result);
     await loadHistory();
   });
@@ -146,7 +152,8 @@ function Workspace() {
             setRun(await api<Run>(`/runs/${run.id}/decision`,
               { method: "POST", body: JSON.stringify({ decision, comment }) })))} />}
         {metrics && metrics.runs > 0 && <Performance m={metrics} />}
-        {me && <Account me={me} />}
+        {me && <Account me={me} onDeleted={() => { setRun(undefined); setData(undefined);
+          attempt("", loadHistory); }} />}
       </main>
     </div>
   );

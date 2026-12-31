@@ -1,14 +1,17 @@
 import { FormEvent, useEffect, useState } from "react";
-import { api, Me, Member, Role, token } from "./api";
+import { api, Me, Member, Role, StoredFile, token } from "./api";
 
 const ROLES: Role[] = ["viewer", "analyst", "admin"];
 
-export default function Account({ me }: { me: Me }) {
+export default function Account({ me, onDeleted }: { me: Me; onDeleted: () => void }) {
+  const [files, setFiles] = useState<StoredFile[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [message, setMessage] = useState("");
 
   const load = async () => {
-    if (me.role === "admin") setMembers(await api<Member[]>("/members?limit=100"));
+    if (me.role !== "admin") return;
+    setMembers(await api<Member[]>("/members?limit=100"));
+    setFiles(await api<StoredFile[]>("/datasets?limit=100"));
   };
   const attempt = async (work: () => Promise<void>) => {
     setMessage("");
@@ -27,6 +30,16 @@ export default function Account({ me }: { me: Me }) {
     await api(`/members/${id}`, { method: "PATCH", body: JSON.stringify(body) });
     await load();
   });
+
+  const remove = (file: StoredFile) => {
+    if (!confirm(`Delete ${file.filename} and every report made from it? This cannot be undone.`))
+      return;
+    attempt(async () => {
+      await api(`/datasets/${file.id}`, { method: "DELETE" });
+      await load();
+      onDeleted();
+    });
+  };
 
   return (
     <section className="card no-print">
@@ -55,6 +68,15 @@ export default function Account({ me }: { me: Me }) {
           <select name="role">{ROLES.map((r) => <option key={r}>{r}</option>)}</select>
           <button>Add member</button>
         </form>
+        <h3>Uploaded files</h3>
+        <button className="ghost" onClick={() => attempt(load)}>Refresh</button>
+        <table><tbody>{files.map((f) => (
+          <tr key={f.id}>
+            <td>{f.filename}</td>
+            <td>{new Date(f.created_at).toLocaleDateString()}</td>
+            <td><button className="ghost" onClick={() => remove(f)}>Delete</button></td>
+          </tr>
+        ))}</tbody></table>
       </>}
       <form onSubmit={submit(async (values) => {
         const res = await api<{ access_token: string }>("/me/password",

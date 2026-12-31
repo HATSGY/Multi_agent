@@ -107,8 +107,12 @@ def test_interrupted_runs_are_closed(client):  # noqa: F811
     sessions = main.app.dependency_overrides[get_db]()
     db = next(sessions)
     old = db.get(Run, run["id"])
-    for age, expected in ((timedelta(minutes=5), "running"), (timedelta(hours=2), "failed")):
-        old.status, old.created_at = "running", now() - age
+    long_ago, recent = timedelta(hours=2), timedelta(minutes=5)
+    cases = [(recent, recent, "running"), (long_ago, long_ago, "failed"),
+             (long_ago, recent, "running")]  # waited long in the queue, only just started
+    for queued_for, running_for, expected in cases:
+        old.status = "running"
+        old.created_at, old.started_at = now() - queued_for, now() - running_for
         db.commit()
         client.get("/v1/runs", headers=auth)
         db.refresh(old)
