@@ -13,6 +13,9 @@ attempts: dict[str, list[float]] = defaultdict(list)  # per process only
 def throttle(key: str):
     """At most 10 calls a minute for one key."""
     cutoff = time.time() - 60
+    if len(attempts) > 1000:  # forget callers who have gone quiet
+        for old in [k for k, seen in attempts.items() if not seen or seen[-1] <= cutoff]:
+            del attempts[old]
     attempts[key] = [t for t in attempts[key] if t > cutoff]
     if len(attempts[key]) >= 10:
         raise HTTPException(429, "Too many attempts; wait a minute")

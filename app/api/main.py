@@ -24,6 +24,7 @@ from app.adapter import guess, read_file
 from app.analysis import DataError, clean
 from app.api import accounts
 from app.api.common import Page, attempts, audit, throttle
+from app.api.hardening import harden
 from app.api.security import current_user, require
 from app.core import config
 from app.db.models import (
@@ -36,7 +37,9 @@ from app.db.models import (
     now,
 )
 from app.db.session import get_db
+from app.services.crypto import cipher, seal
 from app.services.execution import execute
+from app.services.export import recommendations_csv
 from app.services.maintenance import delete_dataset, purge_expired, recover_interrupted
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -49,6 +52,7 @@ async def lifespan(_: FastAPI):
     config.agent_timeout()
     config.run_mode()
     config.retention_days()
+    cipher()
     sessions = app.dependency_overrides.get(get_db, get_db)()
     db = next(sessions)
     recover_interrupted(db)
@@ -58,6 +62,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Multi-Agent BI API", lifespan=lifespan)
+harden(app)
 router = APIRouter()
 router.include_router(accounts.router)
 __all__ = ["app", "attempts"]
@@ -88,14 +93,16 @@ def ready(db=Depends(get_db)):
 @router.post("/datasets", status_code=201)
 def upload(file: UploadFile, user=Depends(require("analyst")), db=Depends(get_db)):
     throttle(f"upload:{user.id}")
-    name = (file.filename or "")[-200:]
+    # a display name only: no folders or control characters
+    name = (file.filename or "").replace("\\", "/").rsplit("/", 1)[-1]
+    name = "".join(c for c in name if c.isprintable())[-200:]
     if not name.lower().endswith((".csv", ".xlsx", ".parquet")):
         raise HTTPException(415, "Upload a .csv, .xlsx or .parquet file")
     content = file.file.read(config.MAX_UPLOAD_BYTES + 1)
     if len(content) > config.MAX_UPLOAD_BYTES:
         raise HTTPException(413, "File is too large")
     table = parse(name, content)
-    data = Dataset(user_id=user.id, org_id=user.org_id, filename=name, content=content)
+    data = Dataset(user_id=user.id, org_id=user.org_id, filename=name, content=seal(content))
     db.add(data)
     db.flush()
     audit(db, user, "dataset.upload", data.id)
@@ -108,6 +115,8 @@ def upload(file: UploadFile, user=Depends(require("analyst")), db=Depends(get_db
 def parse(name: str, content: bytes):
     if name.lower().endswith(".xlsx") and zipfile.is_zipfile(io.BytesIO(content)):
         with zipfile.ZipFile(io.BytesIO(content)) as z:  # a small file can unpack to gigabytes
+            if len(z.infolist()) > 1000:
+                raise HTTPException(413, "Workbook has too many parts")
             if sum(i.file_size for i in z.infolist()) > config.MAX_UNZIPPED_BYTES:
                 raise HTTPException(413, "Workbook is too large when unpacked")
     buffer = io.BytesIO(content)
@@ -271,6 +280,18 @@ def get_run(run_id: int, user=Depends(current_user), db=Depends(get_db)):
     if not run or run.org_id != user.org_id:
         raise HTTPException(404, "Run not found")
     return show(run)
+
+
+@router.get("/runs/{run_id}/recommendations.csv")
+def export_recommendations(run_id: int, user=Depends(current_user), db=Depends(get_db)):
+    run = db.get(Run, run_id)
+    if not run or run.org_id != user.org_id:
+        raise HTTPException(404, "Run not found")
+    items = (run.result or {}).get("recommendations", [])
+    audit(db, user, "run.export", run.id)
+    db.commit()
+    return Response(recommendations_csv(items, decision_of(run)), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="run-{run.id}.csv"'})
 
 
 class Decision(BaseModel):

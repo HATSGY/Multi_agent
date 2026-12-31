@@ -127,6 +127,19 @@ runs once each.
 anomaly, report and feedback tables, PostgreSQL row-level security (isolation is enforced in
 application code only).
 
+## Phase 6: security
+
+Found by probing and fixed: tokens without expiry accepted, a crafted token caused a 500, rejected
+passwords echoed in errors, binary files accepted as CSV, no API security headers, and tracebacks
+could log values from a file. Added Argon2id (old hashes upgrade at login), request size limit,
+optional encryption of uploads, formula-safe CSV export, link rejection in advice, and dependency
+and image scans in CI.
+
+Still open: no HTTPS in the Compose setup; results are stored unencrypted; no key rotation;
+rate limits are per process; tokens live in `sessionStorage`; prompt injection is limited by code
+checks and human approval, not prevented; pillow CVE-2026-137940 has no fixed release and is
+ignored by name in CI. No independent security review or penetration test has been done.
+
 ## Open correctness and AI reliability problems
 
 - Code review is keyword matching; it does not understand meaning.
@@ -138,14 +151,12 @@ application code only).
 ## Security risks (read)
 
 - Isolation is by organisation, enforced in application code only.
-- Uploaded files are unencrypted in the database. Deletion does not reach database backups.
+- Uploads are unencrypted unless a key is set. Deletion does not reach database backups.
 - Rate limiting is per process, in memory, and its keys are never removed (reproduced).
 - Tokens are kept in `sessionStorage`; only password change or removal revokes them.
 - Registration is open by default.
-- The root `Dockerfile` defaults to Streamlit on all interfaces, with no password unless set.
 - Product names and the question reach the LLM; prompt injection is limited, not prevented.
 - No HTTPS in the supplied Compose setup.
-- Existing tests cover cross-user access; none cover malicious files, injection or forged tokens.
 
 ## Performance and technical debt
 
@@ -171,7 +182,7 @@ and documents.
 3. **Data and analytics (2):** done, see above.
 4. **Orchestration and jobs (3, 5):** background worker, idempotency, timeouts, approval step.
    A database-backed queue avoids adding Redis until load requires it.
-5. **Object storage (rest of 5) and security (6).**
+5. **Object storage (rest of 5).**
 6. **UI screens, tracing, evaluation (7, 8).**
 7. **Deployment and documentation (9, 10).**
 

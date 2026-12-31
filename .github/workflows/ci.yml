@@ -42,3 +42,22 @@ jobs:
         run: python3 scripts/smoke.py http://127.0.0.1:8080/api/v1
       - if: failure()
         run: docker compose logs
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      # pillow (used by Streamlit only) has no fixed release yet; remove this when it does
+      - run: pip install pip-audit==2.10.1 && pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
+      - run: npm audit --audit-level=high
+        working-directory: frontend
+      - run: docker build -t bi-api . && docker build -t bi-web frontend
+      # 0.69.3 predates the March 2026 compromise. No Docker socket or secrets are given to it.
+      - name: Scan the images for fixable critical vulnerabilities
+        run: |
+          for image in bi-api bi-web; do
+            docker save "$image" -o "$RUNNER_TEMP/$image.tar"
+            docker run --rm -v "$RUNNER_TEMP:/scan:ro" aquasec/trivy:0.69.3 image \
+              --input "/scan/$image.tar" --severity CRITICAL --ignore-unfixed --exit-code 1
+          done

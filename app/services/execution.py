@@ -2,11 +2,13 @@
 import io
 import json
 import logging
+import traceback
 
 from app.adapter import ambiguous_dates, day_first, guess, read_file
 from app.analysis import DataError
 from app.db.models import AgentStep, Dataset, RecommendationRecord, ResearchSource, Run
 from app.graph import RUN_ID, AgentTimeout, build
+from app.services.crypto import unseal
 
 log = logging.getLogger("ops")
 
@@ -46,7 +48,7 @@ def execute(db, run: Run):
     RUN_ID.set(str(run.id))
     try:
         data = db.get(Dataset, run.dataset_id)
-        out = analyse(data.filename, data.content, run.question, run.request or {})
+        out = analyse(data.filename, unseal(data.content), run.question, run.request or {})
         result = result_of(out)
         run.result, run.tokens, run.status = result, out.get("tokens", 0), "done"
         run.steps = [AgentStep(**step) for step in out["trace"]]
@@ -59,7 +61,9 @@ def execute(db, run: Run):
     except Exception as e:
         expected = isinstance(e, (DataError, AgentTimeout))
         if not expected:
-            log.exception("Run %s failed", run.id)
+            # where it failed, but not the message: that can quote rows from the file
+            where = "".join(traceback.format_tb(e.__traceback__))
+            log.error("Run %s failed with %s\n%s", run.id, type(e).__name__, where)
         run.status = "failed"
         run.error = str(e)[:500] if expected else type(e).__name__
         run.steps = [AgentStep(**step) for step in getattr(e, "trace", [])]

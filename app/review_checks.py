@@ -84,6 +84,8 @@ def check(strategy: Strategy, facts: dict, segments: tuple[str, ...] = ()) -> li
         if (re.search(r"\b(because|due to|caused by|driven by|a result of)\b", claim)
                 and not re.search(r"\b(may|might|could|possibl\w*|hypothes\w*)\b", claim)):
             fail("states an unproven cause as fact")
+        if re.search(r"https?:|www\.|\S@\S+\.\w", text, re.I):
+            fail("contains a link or an email address")
         if TYPED_NUMBER.search(bare):
             fail("contains a typed number")
         if not about_cited and not TOPIC.search(r.action):

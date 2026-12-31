@@ -8,7 +8,14 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.common import Page, audit, limit, throttle
-from app.api.security import current_user, hash_password, make_token, require, verify
+from app.api.security import (
+    current_user,
+    hash_password,
+    make_token,
+    outdated,
+    require,
+    verify,
+)
 from app.core import config
 from app.db.models import AuditLog, Organisation, User
 from app.db.session import get_db
@@ -74,6 +81,8 @@ def login(form: OAuth2PasswordRequestForm = Depends(), db=Depends(get_db)):
     stored = user.password_hash if user else DUMMY_HASH
     if not verify(form.password, stored) or not user or not user.active:
         raise HTTPException(401, "Wrong username or password")
+    if outdated(user.password_hash):  # upgrade old hashes while we have the password
+        user.password_hash = hash_password(form.password)
     audit(db, user, "login")
     db.commit()
     return {"access_token": make_token(user), "token_type": "bearer"}
