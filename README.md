@@ -73,12 +73,28 @@ Interactive documentation is at `/docs` on the API (port 8000 in development).
 
 Each agent has a time limit (`AGENT_TIMEOUT_SECONDS`, default 240). Send an `Idempotency-Key`
 header with a run request to make retries safe. Approved recommendations stay *pending* until the
-account owner approves or rejects them with `POST /v1/runs/{id}/decision`.
+organisation's admin approves or rejects them with `POST /v1/runs/{id}/decision`.
 After pulling this change run `alembic upgrade head` (Docker Compose does it on start).
 
 Each approved recommendation states its problem, evidence, impact, priority, confidence, risks and
 how to check it, all computed by code. With `TAVILY_API_KEY` set, sources are listed with dates and
 the finding they relate to; the product or region name is sent to Tavily, never sales figures.
+
+### Organisations and roles
+
+Each sign-up creates an organisation and is its admin. Admins add members; there are no email
+invites. Viewers read reports, analysts also upload and run, admins also approve, manage members
+and read the audit log (`GET /v1/audit`). Lists take `limit` (up to 100) and `offset`, and return
+`X-Total-Count`. `GET /v1/ready` checks that the database is migrated.
+
+**Back up the database before upgrading** (migration `0004` changes existing tables). With Docker
+Compose:
+
+```
+docker compose up -d db
+docker compose exec db pg_dump -U postgres -Fc -f /tmp/backup.dump bi
+docker compose cp db:/tmp/backup.dump ./backup.dump
+```
 
 Paths are served under `/v1` on the API (`/api/v1` through the web proxy). The old unversioned
 paths still work.

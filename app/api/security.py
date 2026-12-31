@@ -26,8 +26,8 @@ def verify(password: str, stored: str) -> bool:
     return hmac.compare_digest(hash_password(password, salt), stored)
 
 
-def make_token(user_id: int) -> str:
-    claims = {"sub": str(user_id), "exp": int(time.time()) + 3600}
+def make_token(user: User) -> str:
+    claims = {"sub": str(user.id), "ver": user.token_version, "exp": int(time.time()) + 3600}
     return jwt.encode(claims, config.jwt_secret(), algorithm="HS256")
 
 
@@ -35,8 +35,22 @@ def current_user(token: str = Depends(bearer), db=Depends(get_db)) -> User:
     try:
         claims = jwt.decode(token, config.jwt_secret(), algorithms=["HS256"])
         user = db.get(User, int(claims["sub"]))
+        # read on every call, so a removed account or changed password applies at once
+        if user and (not user.active or user.token_version != claims.get("ver", 0)):
+            user = None
     except (jwt.InvalidTokenError, KeyError, ValueError):
         user = None
     if not user:
         raise HTTPException(401, "Invalid or expired token")
     return user
+
+
+ROLES = ("viewer", "analyst", "admin")  # each role includes the ones before it
+
+
+def require(role: str):
+    def check(user: User = Depends(current_user)) -> User:
+        if user.role not in ROLES or ROLES.index(user.role) < ROLES.index(role):
+            raise HTTPException(403, f"This needs the {role} role")
+        return user
+    return check

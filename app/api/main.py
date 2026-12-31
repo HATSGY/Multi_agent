@@ -3,24 +3,31 @@ import hashlib
 import io
 import json
 import logging
-import time
 import zipfile
-from collections import defaultdict
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request, UploadFile
-from fastapi.security import OAuth2PasswordRequestForm
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.adapter import ambiguous_dates, day_first, guess, read_file
 from app.analysis import DataError, clean
-from app.api.security import current_user, hash_password, make_token, verify
+from app.api import accounts
+from app.api.common import Page, attempts, audit, throttle
+from app.api.security import current_user, require
 from app.core import config
-from app.db.models import AgentStep, Dataset, Run, User, now
+from app.db.models import (
+    AgentStep,
+    Dataset,
+    Organisation,
+    RecommendationRecord,
+    ResearchSource,
+    Run,
+    now,
+)
 from app.db.session import get_db
 from app.graph import RUN_ID, AgentTimeout, build
 
@@ -40,13 +47,8 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="Multi-Agent BI API", lifespan=lifespan)
 router = APIRouter()
-attempts: dict[str, list[float]] = defaultdict(list)  # per process only
-DUMMY_HASH = hash_password("no such user")
-
-
-class NewUser(BaseModel):
-    username: str = Field(min_length=3, max_length=50)
-    password: str = Field(min_length=8, max_length=128)
+router.include_router(accounts.router)
+__all__ = ["app", "attempts"]
 
 
 class NewRun(BaseModel):
@@ -64,50 +66,24 @@ def recover_interrupted(db):
     db.commit()
 
 
-def throttle(key: str):
-    """At most 10 calls a minute for one key."""
-    cutoff = time.time() - 60
-    attempts[key] = [t for t in attempts[key] if t > cutoff]
-    if len(attempts[key]) >= 10:
-        raise HTTPException(429, "Too many attempts; wait a minute")
-    attempts[key].append(time.time())
-
-
-def limit(request: Request):
-    throttle(f"ip:{request.client.host if request.client else 'unknown'}")
-
-
 @router.get("/health")
 def health(db=Depends(get_db)):
     db.execute(select(1))
     return {"status": "ok"}
 
 
-@router.post("/auth/register", status_code=201, dependencies=[Depends(limit)])
-def register(body: NewUser, db=Depends(get_db)):
-    if not config.ALLOW_REGISTRATION:
-        raise HTTPException(403, "Registration is closed")
-    user = User(username=body.username, password_hash=hash_password(body.password))
-    db.add(user)
+@router.get("/ready")
+def ready(db=Depends(get_db)):
+    """Healthy means the process answers; ready means the schema is in place too."""
     try:
-        db.commit()
-    except IntegrityError:
-        raise HTTPException(409, "Username already taken") from None
-    return {"id": user.id}
-
-
-@router.post("/auth/login", dependencies=[Depends(limit)])
-def login(form: OAuth2PasswordRequestForm = Depends(), db=Depends(get_db)):
-    user = db.scalar(select(User).where(User.username == form.username))
-    # hash even for unknown names, so timing does not reveal which accounts exist
-    stored = user.password_hash if user else DUMMY_HASH
-    if not verify(form.password, stored) or not user:
-        raise HTTPException(401, "Wrong username or password")
-    return {"access_token": make_token(user.id), "token_type": "bearer"}
+        db.execute(select(Organisation.id).limit(1))
+    except SQLAlchemyError:
+        raise HTTPException(503, "Database is not migrated or not reachable") from None
+    return {"status": "ready"}
 
 
 @router.post("/datasets", status_code=201)
-def upload(file: UploadFile, user=Depends(current_user), db=Depends(get_db)):
+def upload(file: UploadFile, user=Depends(require("analyst")), db=Depends(get_db)):
     throttle(f"upload:{user.id}")
     name = (file.filename or "")[-200:]
     if not name.lower().endswith((".csv", ".xlsx", ".parquet")):
@@ -116,8 +92,10 @@ def upload(file: UploadFile, user=Depends(current_user), db=Depends(get_db)):
     if len(content) > config.MAX_UPLOAD_BYTES:
         raise HTTPException(413, "File is too large")
     table = parse(name, content)
-    data = Dataset(user_id=user.id, filename=name, content=content)
+    data = Dataset(user_id=user.id, org_id=user.org_id, filename=name, content=content)
     db.add(data)
+    db.flush()
+    audit(db, user, "dataset.upload", data.id)
     db.commit()
     return {"id": data.id, "rows": len(table), "columns": [str(c) for c in table.columns],
             "mapping": guess(table.columns),
@@ -140,11 +118,11 @@ def parse(name: str, content: bytes):
 
 
 @router.post("/datasets/{dataset_id}/runs", status_code=201)
-def start_run(dataset_id: int, body: NewRun, user=Depends(current_user), db=Depends(get_db),
+def start_run(dataset_id: int, body: NewRun, user=Depends(require("analyst")), db=Depends(get_db),
               idempotency_key: str | None = Header(None, min_length=8, max_length=100)):
     throttle(f"run:{user.id}")
     data = db.get(Dataset, dataset_id)
-    if not data or data.user_id != user.id:
+    if not data or data.org_id != user.org_id:
         raise HTTPException(404, "Dataset not found")
     request_hash = hashlib.sha256(
         json.dumps([dataset_id, body.model_dump()], sort_keys=True).encode()).hexdigest()
@@ -164,10 +142,13 @@ def start_run(dataset_id: int, body: NewRun, user=Depends(current_user), db=Depe
     raw = parse(data.filename, data.content)
     mapping = body.mapping or guess(raw.columns)
     owner = user.id
-    run = Run(user_id=owner, dataset_id=data.id, question=body.question,
+    org = user.org_id
+    run = Run(user_id=owner, org_id=org, dataset_id=data.id, question=body.question,
               idempotency_key=idempotency_key, request_hash=request_hash)
     db.add(run)
     try:
+        db.flush()
+        audit(db, user, "run.start", run.id)
         db.commit()
     except IntegrityError:  # an identical request arrived at the same moment
         db.rollback()
@@ -198,6 +179,12 @@ def start_run(dataset_id: int, body: NewRun, user=Depends(current_user), db=Depe
             result, default=lambda o: o.item() if hasattr(o, "item") else str(o)))
         run.tokens, run.status = out.get("tokens", 0), "done"
         run.steps = [AgentStep(**step) for step in out["trace"]]
+        db.add_all([ResearchSource(run_id=run.id, org_id=org, **s)
+                    for s in run.result["sources"]])
+        db.add_all([RecommendationRecord(
+            run_id=run.id, org_id=org, position=i, priority=d["priority"],
+            confidence=d["confidence"], detail=d)
+            for i, d in enumerate(run.result["recommendations"])])
     except DataError as e:
         run.status, run.error = "failed", str(e)[:500]
         run.steps = [AgentStep(**step) for step in getattr(e, "trace", [])]
@@ -232,8 +219,8 @@ def show(run: Run, full: bool = True) -> dict:
         out["decided_at"] = run.decided_at
         if run.result:  # the stored report stays as written; the sign-off is added on reading
             verdict = {"pending": "Not yet reviewed by a person.",
-                       "approved": "Approved by the account owner.",
-                       "rejected": "Rejected by the account owner. Do not act on the "
+                       "approved": "Approved by an admin.",
+                       "rejected": "Rejected by an admin. Do not act on the "
                                    "recommendations."}.get(decision_of(run))
             if verdict:
                 note = clean(run.decision_comment)
@@ -246,16 +233,34 @@ def show(run: Run, full: bool = True) -> dict:
 
 
 @router.get("/runs")
-def list_runs(user=Depends(current_user), db=Depends(get_db)):
+def list_runs(page: Page = Depends(), user=Depends(current_user), db=Depends(get_db)):
     recover_interrupted(db)
-    query = select(Run).where(Run.user_id == user.id).order_by(Run.id.desc()).limit(50)
-    return [show(r, full=False) for r in db.scalars(query)]
+    query = select(Run).where(Run.org_id == user.org_id).order_by(Run.id.desc())
+    return [show(r, full=False) for r in page.rows(db, query)]
+
+
+@router.get("/recommendations")
+def list_recommendations(priority: Literal["high", "medium", "low"] | None = None,
+                         page: Page = Depends(), user=Depends(current_user), db=Depends(get_db)):
+    query = select(RecommendationRecord).where(RecommendationRecord.org_id == user.org_id)
+    if priority:
+        query = query.where(RecommendationRecord.priority == priority)
+    rows = page.rows(db, query.order_by(RecommendationRecord.id.desc()))
+    return [{"run_id": r.run_id, **r.detail} for r in rows]
+
+
+@router.get("/sources")
+def list_sources(page: Page = Depends(), user=Depends(current_user), db=Depends(get_db)):
+    query = select(ResearchSource).where(ResearchSource.org_id == user.org_id)
+    keys = ("run_id", "fact_id", "url", "title", "domain", "published", "retrieved", "relevance")
+    return [{k: getattr(r, k) for k in keys}
+            for r in page.rows(db, query.order_by(ResearchSource.id.desc()))]
 
 
 @router.get("/metrics")
 def metrics(user=Depends(current_user), db=Depends(get_db)):
-    """Totals for the signed-in user's runs."""
-    mine = Run.user_id == user.id
+    """Totals for the organisation's runs."""
+    mine = Run.org_id == user.org_id
     total, done, tokens = db.execute(select(
         func.count(Run.id), func.count(Run.id).filter(Run.status == "done"),
         func.coalesce(func.sum(Run.tokens), 0)).where(mine)).one()
@@ -273,7 +278,7 @@ def metrics(user=Depends(current_user), db=Depends(get_db)):
 @router.get("/runs/{run_id}")
 def get_run(run_id: int, user=Depends(current_user), db=Depends(get_db)):
     run = db.get(Run, run_id)
-    if not run or run.user_id != user.id:
+    if not run or run.org_id != user.org_id:
         raise HTTPException(404, "Run not found")
     return show(run)
 
@@ -284,16 +289,18 @@ class Decision(BaseModel):
 
 
 @router.post("/runs/{run_id}/decision")
-def decide(run_id: int, body: Decision, user=Depends(current_user), db=Depends(get_db)):
+def decide(run_id: int, body: Decision, user=Depends(require("admin")), db=Depends(get_db)):
     run = db.get(Run, run_id)
-    if not run or run.user_id != user.id:
+    if not run or run.org_id != user.org_id:
         raise HTTPException(404, "Run not found")
     if decision_of(run) == "not_required":
         raise HTTPException(409, "This run has no approved recommendations to decide on")
     # conditional update: of two simultaneous decisions only one can win
     changed = db.execute(update(Run).where(Run.id == run.id, Run.decision == "").values(
-        decision=body.decision, decision_comment=body.comment, decided_at=now())
-        .execution_options(synchronize_session=False))
+        decision=body.decision, decision_comment=body.comment, decided_at=now(),
+        decided_by=user.id).execution_options(synchronize_session=False))
+    if changed.rowcount:
+        audit(db, user, f"run.{body.decision}", run.id)
     db.commit()
     if not changed.rowcount:
         raise HTTPException(409, "A decision was already recorded")

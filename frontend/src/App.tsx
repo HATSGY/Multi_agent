@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { api, Dataset, Metrics, Run, RunSummary, token } from "./api";
+import Account from "./Account";
+import { api, Dataset, Me, Metrics, Run, RunSummary, token } from "./api";
 import Performance from "./Performance";
 import Results from "./Results";
 
@@ -34,6 +35,7 @@ function Login({ onDone }: { onDone: () => void }) {
 }
 
 function Workspace() {
+  const [me, setMe] = useState<Me>();
   const [data, setData] = useState<Dataset>();
   const [question, setQuestion] = useState("Why did sales change?");
   const [run, setRun] = useState<Run>();
@@ -60,7 +62,9 @@ function Workspace() {
     }
     setBusy("");
   }
-  useEffect(() => { attempt("", loadHistory); }, []);
+  useEffect(() => {
+    attempt("", async () => { setMe(await api<Me>("/me")); await loadHistory(); });
+  }, []);
 
   const upload = (file: File) => attempt("Uploading…", async () => {
     const body = new FormData();
@@ -97,7 +101,9 @@ function Workspace() {
         <button onClick={() => { token.clear(); location.reload(); }}>Sign out</button>
       </aside>
       <main>
-        <section className="card no-print">
+        {me?.role === "viewer" && <p>You can read this organisation's reports.</p>}
+        {(!me || me.role === "viewer") && error && <p className="error">{error}</p>}
+        {me && me.role !== "viewer" && <section className="card no-print">
           <h2>New analysis</h2>
           <input type="file" accept=".csv,.xlsx,.parquet" disabled={!!busy}
             onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
@@ -134,12 +140,13 @@ function Workspace() {
           </>}
           {busy && <p>{busy}</p>}
           {error && <p className="error">{error}</p>}
-        </section>
-        {run && <Results key={run.id} run={run} busy={!!busy}
+        </section>}
+        {run && <Results key={run.id} run={run} busy={!!busy} canDecide={me?.role === "admin"}
           onDecide={(decision, comment) => attempt("Saving…", async () =>
             setRun(await api<Run>(`/runs/${run.id}/decision`,
               { method: "POST", body: JSON.stringify({ decision, comment }) })))} />}
         {metrics && metrics.runs > 0 && <Performance m={metrics} />}
+        {me && <Account me={me} />}
       </main>
     </div>
   );

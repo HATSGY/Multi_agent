@@ -35,6 +35,10 @@ export type Run = RunSummary & {
 export type Metrics = { runs: number; succeeded: number; tokens: number; cost: number | null;
   agents: { agent: string; calls: number; failed: number; avg_seconds: number; tokens: number }[] };
 
+export type Role = "viewer" | "analyst" | "admin";
+export type Member = { id: number; username: string; role: Role; active: boolean };
+export type Me = Member & { organisation: string };
+
 export const token = {
   get: () => sessionStorage.getItem("token"),
   set: (t: string) => sessionStorage.setItem("token", t),

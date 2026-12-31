@@ -7,10 +7,10 @@ import { Run } from "./api";
 
 const KPIS = ["REV_CUR", "REV_CHANGE", "REV_PCT", "PROFIT_CUR"];
 
-type Props = { run: Run; busy: boolean;
+type Props = { run: Run; busy: boolean; canDecide: boolean;
   onDecide: (decision: "approved" | "rejected", comment: string) => void };
 
-export default function Results({ run, busy, onDecide }: Props) {
+export default function Results({ run, busy, canDecide, onDecide }: Props) {
   const [comment, setComment] = useState("");
   const r = run.result;
   if (!r) return (
@@ -112,7 +112,8 @@ export default function Results({ run, busy, onDecide }: Props) {
               <small>{d.confidence_basis}</small>
             </article>)
           : advice.map((line, i) => <p key={i}>{line}</p>) /* runs saved before this change */}
-        {run.decision === "pending" && <div className="no-print">
+        {run.decision === "pending" && !canDecide && <p>Waiting for an admin to review.</p>}
+        {run.decision === "pending" && canDecide && <div className="no-print">
           <p>Review the evidence, then record your decision. It cannot be changed.</p>
           <input placeholder="Comment (optional)" maxLength={500} value={comment}
             onChange={(e) => setComment(e.target.value)} />
@@ -122,7 +123,7 @@ export default function Results({ run, busy, onDecide }: Props) {
         </div>}
         {(run.decision === "approved" || run.decision === "rejected") &&
           <p className={run.decision === "approved" ? "ok" : "error"}>
-            {run.decision === "approved" ? "Approved" : "Rejected"} by you
+            {run.decision === "approved" ? "Approved" : "Rejected"} by an admin
             {run.decision_comment && `: ${run.decision_comment}`}</p>}
         <h3>Evidence</h3>
         <table><tbody>{Object.entries(r.facts).map(([id, f]) => (
