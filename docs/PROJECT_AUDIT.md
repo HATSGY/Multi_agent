@@ -94,7 +94,7 @@ Verified on PostgreSQL: six identical concurrent requests produced one run, and 
 decisions one was refused.
 
 Limits: a timed-out agent thread cannot be killed, only abandoned. The decision is a sign-off after
-the run, not a pause inside the graph, and only the owner can give it (roles are Phase 5). Runs
+the run, not a pause inside the graph (since Phase 5, only an admin can give it). Runs
 still execute inside the HTTP request; a background worker is planned with Phase 5. Streamlit has
 no approval step.
 
@@ -111,6 +111,19 @@ that have not been validated. Expected outcome is deliberately not estimated. So
 the run's JSON; a separate table belongs to Phase 5. The reviewer has not been measured on cases
 written by someone else.
 
+## Phase 5: backend, database and authentication
+
+Added organisations, three roles, member management, password change with session revocation, an
+audit log, stored sources and recommendations, pagination and a readiness check (migration `0004`,
+which gives each existing account its own organisation). Verified: tenancy tests fail when an
+organisation check is removed; migration with existing data on PostgreSQL; 20 concurrent
+two-admin demotions each left one admin.
+
+**Not done from the specification:** background job queue, dataset versions, object storage,
+data retention and deletion, encryption at rest, tested backup and restore, separate KPI,
+anomaly, report and feedback tables, PostgreSQL row-level security (isolation is enforced in
+application code only).
+
 ## Open correctness and AI reliability problems
 
 - Code review is keyword matching; it does not understand meaning.
@@ -121,20 +134,19 @@ written by someone else.
 
 ## Security risks (read)
 
-- No roles or organisations; isolation is per user only.
+- Isolation is by organisation, enforced in application code only.
 - Uploaded files are unencrypted in the database, with no deletion or retention.
 - Rate limiting is per process, in memory, and its keys are never removed (reproduced).
-- Tokens cannot be revoked and are kept in `sessionStorage`.
+- Tokens are kept in `sessionStorage`; only password change or removal revokes them.
 - Registration is open by default.
 - The root `Dockerfile` defaults to Streamlit on all interfaces, with no password unless set.
 - Product names and the question reach the LLM; prompt injection is limited, not prevented.
-- No audit log. No HTTPS in the supplied Compose setup.
+- No HTTPS in the supplied Compose setup.
 - Existing tests cover cross-user access; none cover malicious files, injection or forged tokens.
 
 ## Performance and technical debt
 
 - Runs execute inside the HTTP request; a killed process leaves a run `running`.
-- `/runs` is capped at 50, not paged.
 - Files are re-parsed on every run; the row limit applies after the whole file is loaded.
 - `evaluate.py` duplicates part of `evaluation/`. Streamlit duplicates the React UI.
 - Runs saved before Phase 4 still show recommendations split from the Markdown report.
@@ -144,7 +156,7 @@ written by someone else.
 ## Missing against the target specification
 
 Dataset versions,
-background jobs, organisations and roles, PDF/CSV
+background jobs, PDF/CSV
 export from the server, OpenTelemetry, readiness endpoint, API versioning, most requested screens
 and documents.
 
@@ -156,7 +168,7 @@ and documents.
 3. **Data and analytics (2):** done, see above.
 4. **Orchestration and jobs (3, 5):** background worker, idempotency, timeouts, approval step.
    A database-backed queue avoids adding Redis until load requires it.
-5. **Organisations, roles, object storage, retention (5, 6).**
+5. **Object storage, retention, background jobs (rest of 5) and security (6).**
 6. **UI screens, tracing, evaluation (7, 8).**
 7. **Deployment and documentation (9, 10).**
 
