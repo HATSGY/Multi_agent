@@ -5,15 +5,22 @@ import json
 import logging
 import zipfile
 from contextlib import asynccontextmanager
-from datetime import timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, UploadFile
+from fastapi import (
+    APIRouter,
+    Depends,
+    FastAPI,
+    Header,
+    HTTPException,
+    Response,
+    UploadFile,
+)
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from app.adapter import ambiguous_dates, day_first, guess, read_file
+from app.adapter import guess, read_file
 from app.analysis import DataError, clean
 from app.api import accounts
 from app.api.common import Page, attempts, audit, throttle
@@ -29,7 +36,8 @@ from app.db.models import (
     now,
 )
 from app.db.session import get_db
-from app.graph import RUN_ID, AgentTimeout, build
+from app.services.execution import execute
+from app.services.maintenance import delete_dataset, purge_expired, recover_interrupted
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("api")
@@ -39,8 +47,12 @@ log = logging.getLogger("api")
 async def lifespan(_: FastAPI):
     config.jwt_secret()  # refuse to start, rather than fail at the first login
     config.agent_timeout()
+    config.run_mode()
+    config.retention_days()
     sessions = app.dependency_overrides.get(get_db, get_db)()
-    recover_interrupted(next(sessions))
+    db = next(sessions)
+    recover_interrupted(db)
+    purge_expired(db)
     sessions.close()
     yield
 
@@ -55,15 +67,6 @@ class NewRun(BaseModel):
     question: str = Field("Why did sales change?", min_length=1, max_length=500)
     mapping: dict[str, str | None] | None = None
     dayfirst: bool | None = None  # None: detect from the file
-
-
-def recover_interrupted(db):
-    """A run whose process died would otherwise show as running for ever."""
-    cutoff = now() - timedelta(seconds=config.STALE_RUN_SECONDS)
-    db.execute(update(Run).where(Run.status == "running", Run.created_at < cutoff)
-               .values(status="failed", error="Interrupted before it finished; run it again")
-               .execution_options(synchronize_session=False))
-    db.commit()
 
 
 @router.get("/health")
@@ -118,7 +121,8 @@ def parse(name: str, content: bytes):
 
 
 @router.post("/datasets/{dataset_id}/runs", status_code=201)
-def start_run(dataset_id: int, body: NewRun, user=Depends(require("analyst")), db=Depends(get_db),
+def start_run(dataset_id: int, body: NewRun, response: Response,
+              user=Depends(require("analyst")), db=Depends(get_db),
               idempotency_key: str | None = Header(None, min_length=8, max_length=100)):
     throttle(f"run:{user.id}")
     data = db.get(Dataset, dataset_id)
@@ -139,12 +143,15 @@ def start_run(dataset_id: int, body: NewRun, user=Depends(require("analyst")), d
 
     if found := earlier():
         return show(found)
-    raw = parse(data.filename, data.content)
-    mapping = body.mapping or guess(raw.columns)
-    owner = user.id
-    org = user.org_id
-    run = Run(user_id=owner, org_id=org, dataset_id=data.id, question=body.question,
-              idempotency_key=idempotency_key, request_hash=request_hash)
+    owner, org = user.id, user.org_id
+    queued = config.run_mode() == "worker"
+    # held until commit, so the file cannot be deleted while its run is being created
+    if not db.scalar(select(Dataset.id).where(Dataset.id == dataset_id).with_for_update()):
+        raise HTTPException(404, "Dataset not found")
+    run = Run(user_id=owner, org_id=org, dataset_id=dataset_id, question=body.question,
+              idempotency_key=idempotency_key, request_hash=request_hash,
+              request=body.model_dump(exclude={"question"}),
+              status="queued" if queued else "running", started_at=None if queued else now())
     db.add(run)
     try:
         db.flush()
@@ -155,48 +162,31 @@ def start_run(dataset_id: int, body: NewRun, user=Depends(require("analyst")), d
         if found := earlier():
             return show(found)
         raise
-    RUN_ID.set(str(run.id))
-    try:
-        dayfirst = body.dayfirst
-        if dayfirst is None:
-            date = raw[mapping["date"]] if mapping.get("date") in raw else None
-            if date is not None and ambiguous_dates(date):
-                raise DataError("Dates such as 06/07/2026 can be read two ways. "
-                                "Choose the date order and run again")
-            dayfirst = True if date is None else day_first(date)
-        out = build().invoke({"question": body.question, "raw": raw, "mapping": mapping,
-                              "dayfirst": dayfirst})
-        result = {
-            "report": out["report"], "facts": out["facts"], "analytics": out["analytics"],
-            "anomalies": [a.model_dump() for a in out.get("anomalies", [])],
-            "approved": out["approved"], "review": out["review"], "mode": out["mode"],
-            "quality": out["quality"].model_dump() if out.get("quality") else None,
-            "customers": out.get("customers"),
-            "recommendations": [d.model_dump() for d in out["recommendations"]],
-            "sources": [s.model_dump() for s in out.get("sources", [])],
-            "research_note": out.get("research_note", "")}
-        run.result = json.loads(json.dumps(
-            result, default=lambda o: o.item() if hasattr(o, "item") else str(o)))
-        run.tokens, run.status = out.get("tokens", 0), "done"
-        run.steps = [AgentStep(**step) for step in out["trace"]]
-        db.add_all([ResearchSource(run_id=run.id, org_id=org, **s)
-                    for s in run.result["sources"]])
-        db.add_all([RecommendationRecord(
-            run_id=run.id, org_id=org, position=i, priority=d["priority"],
-            confidence=d["confidence"], detail=d)
-            for i, d in enumerate(run.result["recommendations"])])
-    except DataError as e:
-        run.status, run.error = "failed", str(e)[:500]
-        run.steps = [AgentStep(**step) for step in getattr(e, "trace", [])]
-    except AgentTimeout as e:
-        run.status, run.error = "failed", str(e)[:500]
-        run.steps = [AgentStep(**step) for step in getattr(e, "trace", [])]
-    except Exception as e:
-        run.steps = [AgentStep(**step) for step in getattr(e, "trace", [])]
-        log.exception("Run %s failed", run.id)
-        run.status, run.error = "failed", type(e).__name__
-    db.commit()
+    if queued:
+        response.status_code = 202
+    else:
+        execute(db, run)
     return show(run)
+
+
+@router.get("/datasets")
+def list_datasets(page: Page = Depends(), user=Depends(current_user), db=Depends(get_db)):
+    query = select(Dataset).where(Dataset.org_id == user.org_id).order_by(Dataset.id.desc())
+    return [{"id": d.id, "filename": d.filename, "created_at": d.created_at}
+            for d in page.rows(db, query)]
+
+
+@router.delete("/datasets/{dataset_id}", status_code=204)
+def remove_dataset(dataset_id: int, user=Depends(require("admin")), db=Depends(get_db)):
+    """Removes the file, its runs, reports, sources and recommendations. Cannot be undone."""
+    found = db.scalar(select(Dataset.id).where(
+        Dataset.id == dataset_id, Dataset.org_id == user.org_id).with_for_update())
+    if not found:
+        raise HTTPException(404, "Dataset not found")
+    if not delete_dataset(db, dataset_id):
+        raise HTTPException(409, "An analysis of this file is still running; try again later")
+    audit(db, user, "dataset.delete", dataset_id)
+    db.commit()
 
 
 def decision_of(run: Run) -> str:

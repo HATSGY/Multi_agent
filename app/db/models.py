@@ -48,7 +48,9 @@ class Run(Base):
     org_id: Mapped[int] = mapped_column(ForeignKey("organisations.id"), index=True)
     dataset_id: Mapped[int] = mapped_column(ForeignKey("datasets.id"))
     question: Mapped[str] = mapped_column(String(500))
-    status: Mapped[str] = mapped_column(String(20), default="running")
+    status: Mapped[str] = mapped_column(String(20), default="running", index=True)
+    request: Mapped[dict | None] = mapped_column(JSON)
+    started_at: Mapped[datetime | None]
     error: Mapped[str] = mapped_column(String(500), default="")
     result: Mapped[dict | None] = mapped_column(JSON)
     tokens: Mapped[int] = mapped_column(default=0)

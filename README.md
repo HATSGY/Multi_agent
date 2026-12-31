@@ -96,6 +96,16 @@ docker compose exec db pg_dump -U postgres -Fc -f /tmp/backup.dump bi
 docker compose cp db:/tmp/backup.dump ./backup.dump
 ```
 
+### Background worker and data deletion
+
+With `RUN_MODE=worker` a run request returns `202` with status `queued`, and `python -m app.worker`
+executes it; poll `GET /v1/runs/{id}`. Docker Compose does this. The default, `inline`, does the
+work inside the request and needs no worker. Start more workers for more runs at once.
+
+Admins delete a file, and every report made from it, with `DELETE /v1/datasets/{id}`. Set
+`DATA_RETENTION_DAYS` to delete old uploads automatically (0, the default, keeps them). Audit log
+entries are kept. `python scripts/smoke.py http://127.0.0.1:8080/api/v1` checks a running setup.
+
 Paths are served under `/v1` on the API (`/api/v1` through the web proxy). The old unversioned
 paths still work.
 

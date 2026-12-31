@@ -38,6 +38,7 @@ export type Metrics = { runs: number; succeeded: number; tokens: number; cost: n
 export type Role = "viewer" | "analyst" | "admin";
 export type Member = { id: number; username: string; role: Role; active: boolean };
 export type Me = Member & { organisation: string };
+export type StoredFile = { id: number; filename: string; created_at: string };
 
 export const token = {
   get: () => sessionStorage.getItem("token"),
