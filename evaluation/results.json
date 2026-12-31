@@ -31,5 +31,19 @@
       "+60%": 1.0
     },
     "false_alarms": 4
+  },
+  "reviewer": {
+    "bad_cases": 10,
+    "catch_rate": 0.6,
+    "good_cases": 5,
+    "false_rejection_rate": 0.0
+  },
+  "seasonal_anomalies": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "recall_by_effect": {
+      "-40%": 1.0
+    },
+    "false_alarms": 0
   }
 }
