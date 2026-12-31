@@ -32,7 +32,7 @@ flowchart LR
 flowchart LR
     D[Data Engineer] --> A[Business Analyst] --> N[Anomaly] --> R[Research]
     R --> S[Strategist] --> V[Reviewer]
-    V -- rewrite once --> S
+    V -- up to 2 rewrites --> S
     V --> W[Report]
 ```
 
@@ -147,8 +147,8 @@ Offline results on 60 generated datasets (8 to 18 months, 1 to 10% noise):
 | Anomaly recall for falls of 15% / 30% / 60% | 0% / 83% / 100% |
 
 Limits: the data is synthetic with one event per file, so real files will be harder. The
-offline workflow uses rule-based recommendations. Evidence checks confirm that cited IDs
-exist, not that they support the advice. Recommendation quality needs human rating and is
+offline workflow uses rule-based recommendations. Code checks match words and cannot
+judge advice; `python -m evaluation.run` reports how many sample cases they catch. Recommendation quality needs human rating and is
 not measured. A few live cases are too few to rank the approaches.
 
 Live check, 3 cases (too few for general conclusions): a single LLM call ranked the right
@@ -157,24 +157,25 @@ The workflow got both 3/3, with totals computed in Python (about 1,800 tokens, 8
 
 ## Security
 
-Passwords are hashed with scrypt, tokens expire after an hour, users see only their own data,
-uploads are size-limited and calls are rate-limited. Names from files are stripped of link and
-HTML characters. Your question, summary figures and region and product names are sent to
-Gemini. Uploaded files are stored unencrypted.
+Argon2id passwords, expiring and revocable tokens, organisation isolation, size-limited and
+content-checked uploads, rate limits and CI scans. Your question, summary figures and region and
+product names are sent to Gemini. Uploads are encrypted only if `DATA_ENCRYPTION_KEY` is set;
+results never are. Details are in the security notes above.
 
 ## Deployment
 
-Compose listens on your own computer only. Before going public: add HTTPS in front of `web`,
-set `ALLOW_REGISTRATION=false` after creating your accounts, keep secrets in the host's secret
-store, back up the database and use a shared rate limiter for more than one API process.
+Compose listens on your own computer only. For HTTPS, upgrades, backup and rollback see
+[docs/deployment.md](docs/deployment.md).
 
 ## Limitations
 
 - Compares the last two complete months; the first month is not checked for completeness.
 - Drivers are listed only for falls. Recommendations suggest what to check, not proven causes.
-- Isolation Forest, a server-made PDF and live timeline are not built.
-- Research links are unverified. Runs execute inside the web request.
-- Prompt injection is limited (structured output, no tools, code checks), not eliminated.
+- No Isolation Forest, server-made PDF or live timeline.
+- Research links are matched by name and are unverified.
+- Prompt injection is limited (structured output, no tools, code checks, human approval).
+
+What is finished, partial and missing: [docs/status.md](docs/status.md).
 
 ## License
 
