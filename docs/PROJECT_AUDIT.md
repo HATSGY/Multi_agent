@@ -1,5 +1,7 @@
 # Project audit (Phase 0)
 
+> Historical audit and phase log. For the current state see [status.md](status.md).
+
 Audited commit `1266984` on 30 December 2026. "Verified" means it was run; "read" means found by
 reading the code only.
 
