@@ -1,0 +1,22 @@
+import io
+
+import pandas as pd
+
+from app.adapter import guess, read_file
+from app.graph import build
+
+
+def run(raw, **extra):
+    return build().invoke({"question": "Why did sales change?", "raw": raw,
+                           "mapping": guess(raw.columns), "dayfirst": False, **extra})
+
+
+def months(values, **columns):
+    dates = pd.date_range("2026-01-31", periods=len(values), freq="ME").strftime("%Y-%m-%d")
+    return pd.DataFrame({"date": dates, "revenue": values, "units": 1, **columns})
+
+
+def test_names_merge_across_case_and_spaces():
+    out = run(months([100, 60], region=["North", " north "], product=["K", "k"]))
+    assert [r["region"] for r in out["analytics"]["regions"]] == ["North"]
+    assert out["facts"]["REG1"]["raw"] == -40

@@ -104,6 +104,14 @@ def ambiguous_dates(col: pd.Series) -> bool:
     return bool(first.max() <= 12 and second.max() <= 12 and (first != second).any())
 
 
+def merge_names(col: pd.Series) -> pd.Series:
+    """'North', 'north ' and 'NORTH' are one name, shown in its commonest spelling."""
+    text = col.astype("string").str.split().str.join(" ").fillna("Unknown")
+    key = text.str.casefold()
+    shown = text.groupby(key).agg(lambda names: names.value_counts().index[0])
+    return key.map(shown).astype("string")
+
+
 def adapt(raw: pd.DataFrame, mapping: dict, dayfirst: bool) -> tuple[pd.DataFrame, list[str]]:
     chosen = {k: v for k, v in mapping.items() if v in raw.columns}
     if "date" not in chosen:
@@ -125,7 +133,7 @@ def adapt(raw: pd.DataFrame, mapping: dict, dayfirst: bool) -> tuple[pd.DataFram
     df = pd.DataFrame({"date": parse_dates(raw[chosen["date"]], dayfirst)})
     for field in ("region", "product"):
         if field in chosen:
-            df[field] = raw[chosen[field]].astype("string").str.strip().fillna("Unknown")
+            df[field] = merge_names(raw[chosen[field]])
         else:
             df[field] = "All"
             notes.append(f"No {field} column found, so there is no {field} breakdown.")
