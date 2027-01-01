@@ -117,7 +117,7 @@ def analyse(df: pd.DataFrame) -> dict[str, dict]:
     add("REV_PREV", f"Revenue {prev}", r0)
     add("REV_CUR", f"Revenue {cur}", r1)
     add("REV_CHANGE", "Revenue change", r1 - r0)
-    if r0:
+    if r0 > 0:
         add("REV_PCT", "Revenue change percent", (r1 - r0) / r0 * 100, pct=True)
     if "cost" in df:
         add("PROFIT_PREV", f"Profit {prev}", r0 - a["cost"].sum())

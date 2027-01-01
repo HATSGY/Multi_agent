@@ -53,3 +53,7 @@ def test_nearly_complete_month_needs_confirmation():
     assert run(raw)["facts"]["REV_CUR"]["label"] == "Revenue 2026-02"
     confirmed = run(raw, last_month_complete=True)
     assert confirmed["facts"]["REV_CUR"]["label"] == "Revenue 2026-03"
+
+
+def test_no_percentage_from_a_negative_base():
+    assert "REV_PCT" not in run(months([-500, 100]))["facts"]
