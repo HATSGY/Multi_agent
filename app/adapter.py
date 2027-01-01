@@ -3,7 +3,7 @@ import re
 
 import pandas as pd
 
-from app.analysis import MAX_ROWS, DataError, parse_dates, to_number
+from app.analysis import MAX_ROWS, DataError, clean, parse_dates, to_number
 from app.core import config
 from app.services.segmentation import segment_customers
 
@@ -74,12 +74,39 @@ def read_file(file) -> pd.DataFrame:
             except UnicodeDecodeError:
                 continue
         raise DataError("Unknown text encoding")
-    sheets = [s for s in pd.read_excel(file, sheet_name=None).values() if len(s)]
-    if not sheets:
+    return join_sheets(pd.read_excel(file, sheet_name=None))
+
+
+def join_sheets(book: dict) -> pd.DataFrame:
+    """Joins sheets with the same columns, ignoring case and spaces; reports the rest."""
+    used: list[pd.DataFrame] = []
+    names: dict[str, str] = {}
+    notes: list[str] = []
+
+    def key(column):
+        return " ".join(str(column).split()).casefold()
+
+    for title, sheet in book.items():
+        if not len(sheet):
+            notes.append(f"Skipped sheet {clean(str(title))!r}: it has no rows.")
+            continue
+        keys = [key(c) for c in sheet.columns]
+        if not used:
+            names = dict(zip(keys, sheet.columns))
+        if len(set(keys)) != len(keys) and used:
+            notes.append(f"Skipped sheet {clean(str(title))!r}: two columns have the same name.")
+        elif set(keys) != set(names):
+            notes.append(f"Skipped sheet {clean(str(title))!r}: its columns differ from "
+                         "the first sheet with data.")
+        else:
+            if used:
+                sheet = sheet.rename(columns={c: names[key(c)] for c in sheet.columns})
+            used.append(sheet)
+    if not used:
         raise DataError("The workbook is empty")
-    # join yearly sheets that share the same columns; ignore other tabs
-    return pd.concat([s for s in sheets if list(s.columns) == list(sheets[0].columns)],
-                     ignore_index=True)
+    joined = pd.concat(used, ignore_index=True)
+    joined.attrs = {"notes": notes}
+    return joined
 
 
 def day_first(col: pd.Series, default: bool = True) -> bool:
@@ -122,7 +149,7 @@ def adapt(raw: pd.DataFrame, mapping: dict, dayfirst: bool) -> tuple[pd.DataFram
         raise DataError("Each field needs its own column")
     if len(raw) > MAX_ROWS:
         raise DataError(f"File has more than {MAX_ROWS:,} rows")
-    notes: list[str] = []
+    notes: list[str] = list(raw.attrs.get("notes", []))
     repeats = int(raw.duplicated().sum())
     if repeats:
         notes.append(f"{repeats:,} identical rows found and kept; check them.")

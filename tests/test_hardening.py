@@ -31,3 +31,17 @@ def test_no_region_or_product_column():
     out = run(months([1000, 500]))
     assert out["approved"], out["feedback"]
     assert [r.action for r in out["recommendations"]] == ["Investigate the overall fall in revenue"]
+
+
+def test_sheets_join_and_skips_are_reported():
+    book = io.BytesIO()
+    with pd.ExcelWriter(book) as writer:
+        months([100]).to_excel(writer, sheet_name="a", index=False)
+        later = months([1, 80]).iloc[1:].rename(columns={"revenue": " Revenue "})
+        later.to_excel(writer, sheet_name="b", index=False)
+        pd.DataFrame({"note": ["x"]}).to_excel(writer, sheet_name="info", index=False)
+    book.name = "t.xlsx"
+    book.seek(0)
+    out = run(read_file(book))
+    assert out["facts"]["REV_CUR"]["raw"] == 80
+    assert any("'info'" in note for note in out["notes"])
