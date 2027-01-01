@@ -100,7 +100,7 @@ def parse_dates(col: pd.Series, dayfirst: bool) -> pd.Series:
     return out
 
 
-def analyse(df: pd.DataFrame, daily: bool = False) -> dict[str, dict]:
+def analyse(df: pd.DataFrame) -> dict[str, dict]:
     """Return facts keyed by ID: {label, value (display string), raw}."""
     month = df["date"].dt.to_period("M")
     prev, cur = sorted(month.unique())[-2:]
@@ -119,13 +119,6 @@ def analyse(df: pd.DataFrame, daily: bool = False) -> dict[str, dict]:
     add("REV_CHANGE", "Revenue change", r1 - r0)
     if r0 > 0:
         add("REV_PCT", "Revenue change percent", (r1 - r0) / r0 * 100, pct=True)
-    if daily:  # so that a shorter month is not read as weaker sales
-        d0, d1 = r0 / prev.days_in_month, r1 / cur.days_in_month
-        add("REV_DAY_PREV", f"Revenue per calendar day {prev}", d0)
-        add("REV_DAY_CUR", f"Revenue per calendar day {cur}", d1)
-        if d0 > 0:
-            add("REV_DAY_PCT", "Change in revenue per calendar day", (d1 - d0) / d0 * 100,
-                pct=True)
     if "cost" in df:
         add("PROFIT_PREV", f"Profit {prev}", r0 - a["cost"].sum())
         add("PROFIT_CUR", f"Profit {cur}", r1 - b["cost"].sum())
@@ -154,4 +147,22 @@ def analyse(df: pd.DataFrame, daily: bool = False) -> dict[str, dict]:
             a.groupby(dim)["revenue"].sum(), fill_value=0).sort_values()
         for i, (name, d) in enumerate(delta[delta < 0].head(3).items(), 1):
             add(f"{tag}{i}", f"Revenue change, {dim} {str(name)[:40]!r}", d, name=str(name)[:40])
+        if len(delta) and delta.iloc[-1] > 0:
+            name = str(delta.index[-1])[:40]
+            add(f"{tag}_UP1", f"Revenue change, {dim} {name!r}", delta.iloc[-1], name=name)
     return facts
+
+
+def per_day(df: pd.DataFrame) -> dict[str, dict]:
+    """Daily data only, so that a shorter month is not read as weaker sales."""
+    month = df["date"].dt.to_period("M")
+    prev, cur = sorted(month.unique())[-2:]
+    d0 = df.loc[month == prev, "revenue"].sum() / prev.days_in_month
+    d1 = df.loc[month == cur, "revenue"].sum() / cur.days_in_month
+    rows = [("REV_DAY_PREV", f"Revenue per calendar day {prev}", d0, f"{d0:,.2f}"),
+            ("REV_DAY_CUR", f"Revenue per calendar day {cur}", d1, f"{d1:,.2f}")]
+    if d0 > 0:
+        pct = (d1 - d0) / d0 * 100
+        rows.append(("REV_DAY_PCT", "Change in revenue per calendar day", pct, f"{pct:+.1f}%"))
+    return {key: {"label": label, "value": value, "raw": float(raw), "name": ""}
+            for key, label, raw, value in rows}
