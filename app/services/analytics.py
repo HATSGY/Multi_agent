@@ -9,22 +9,40 @@ from app.services.forecasting import forecast
 
 def monthly_revenue(df: pd.DataFrame) -> pd.Series:
     total = df.groupby(df["date"].dt.to_period("M"))["revenue"].sum()
-    return total.reindex(pd.period_range(total.index.min(), total.index.max()), fill_value=0)
+    # a month with no rows is unknown, not a month with no sales, so it stays empty
+    return total.reindex(pd.period_range(total.index.min(), total.index.max()))
+
+
+def since_last_gap(monthly: pd.Series) -> pd.Series:
+    """The unbroken run of months that ends with the latest one."""
+    gaps = np.flatnonzero(monthly.isna().to_numpy())
+    return monthly.iloc[gaps[-1] + 1:] if len(gaps) else monthly
+
+
+def gap_note(monthly: pd.Series) -> str:
+    missing = [str(m) for m in monthly[monthly.isna()].index]
+    if not missing:
+        return ""
+    shown = ", ".join(missing[:6]) + (" and others" if len(missing) > 6 else "")
+    return (f" No data for {len(missing)} month(s): {shown}. "
+            "They are left out, not counted as zero.")
 
 
 def trend(monthly: pd.Series) -> str:
     recent = monthly.iloc[-12:]
-    if len(recent) < 4 or recent.mean() <= 0:
+    known = recent.notna().to_numpy()
+    if known.sum() < 4 or recent.mean() <= 0:
         return "Not enough history for a trend."
-    slope = np.polyfit(np.arange(len(recent)), recent.to_numpy(float), 1)[0]
+    # x keeps each month's real position, so a gap still counts as elapsed time
+    slope = np.polyfit(np.flatnonzero(known), recent.to_numpy(float)[known], 1)[0]
     percent = slope / recent.mean() * 100
     word = "rising" if percent > 1 else "falling" if percent < -1 else "flat"
-    return f"Revenue is {word}: {percent:+.1f}% a month over {len(recent)} months."
+    return f"Revenue is {word}: {percent:+.1f}% a month over {known.sum()} months of data."
 
 
 def seasonality(monthly: pd.Series) -> str:
-    if len(monthly) < 24:
-        return f"Seasonality needs 24 months of data; this file has {len(monthly)}."
+    if monthly.count() < 24:
+        return f"Seasonality needs 24 months of data; this file has {monthly.count()}."
     detrended = monthly / monthly.rolling(12, center=True, min_periods=12).mean()
     index = detrended.groupby(detrended.index.month).mean().dropna()
     if index.empty:
@@ -69,7 +87,7 @@ def price_volume_correlation(df: pd.DataFrame) -> list[str]:
 
 
 def year_on_year(monthly: pd.Series) -> dict | None:
-    if len(monthly) < 13:
+    if len(monthly) < 13 or pd.isna(monthly.iloc[-13]):
         return None
     current, past = float(monthly.iloc[-1]), float(monthly.iloc[-13])
     return {"month": str(monthly.index[-1]), "compared_with": str(monthly.index[-13]),
@@ -84,11 +102,12 @@ def analyse_history(df: pd.DataFrame) -> Analytics:
     series = [{"month": str(m), "revenue": float(r["revenue"]),
                **({"profit": float(r["revenue"] - r["cost"])} if "cost" in totals else {})}
               for m, r in totals.iterrows()]
-    return {"monthly": series, "trend": trend(monthly), "seasonality": seasonality(monthly),
-            "forecast": forecast(monthly),
+    recent = since_last_gap(monthly)  # forecast and step detection need unbroken months
+    return {"monthly": series, "trend": trend(monthly) + gap_note(monthly), "seasonality": seasonality(monthly),
+            "forecast": forecast(recent),
             "regions": performance(df, "region"), "products": performance(df, "product"),
             "correlations": price_volume_correlation(df),
-            "year_on_year": year_on_year(monthly), "change_point": change_point(monthly)}
+            "year_on_year": year_on_year(monthly), "change_point": change_point(recent)}
 
 
 def report_lines(a: Analytics) -> list[str]:
@@ -100,7 +119,7 @@ def report_lines(a: Analytics) -> list[str]:
                      f"Backtest MAE {mae:,.0f} over {f['tested_months']} months. The model was "
                      "picked on those months, so expect real error to be higher.")
     else:
-        lines.append("- Forecast needs at least 6 months of data.")
+        lines.append("- Forecast needs at least 6 unbroken months of data.")
     yoy = a["year_on_year"]
     if yoy:
         percent = "" if yoy["pct"] is None else f" ({yoy['pct']:+.1f}%)"

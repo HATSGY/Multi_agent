@@ -14,7 +14,7 @@ SEASONAL_HISTORY = 24
 
 def seasonal_factors(table: pd.DataFrame) -> pd.Series:
     """One factor per month from total revenue, never using the month being judged."""
-    past = table.sum(axis=1).iloc[:-1]
+    past = table.sum(axis=1, min_count=1).iloc[:-1]
     flat = pd.Series(1.0, index=table.index)
     if len(past) < SEASONAL_HISTORY:
         return flat
@@ -33,6 +33,7 @@ def find_anomalies(df: pd.DataFrame) -> list[Anomaly]:
     table = df.pivot_table(index=month, columns=["region", "product"], values="revenue",
                            aggfunc="sum").reindex(months)
     factors = seasonal_factors(table)
+    gaps = table.index[table.isna().all(axis=1)]  # months absent from the whole file
     adjusted = bool((factors != 1).any())
     segments = []
     for (region, product), series in table.items():
@@ -40,8 +41,9 @@ def find_anomalies(df: pd.DataFrame) -> list[Anomaly]:
         if first is None:
             continue
         series = series.loc[first:].fillna(0)  # no sales after launch counts as zero
+        series = series.drop(gaps, errors="ignore")
         actual, factor = series.iloc[-1], factors.iloc[-1]
-        series = series / factors.loc[first:]
+        series = series / factors.loc[series.index]
         history, latest = series.iloc[:-1], series.iloc[-1]
         typical = history.median()
         if len(history) < MIN_HISTORY or typical <= 0:
