@@ -32,6 +32,10 @@ TOPIC = re.compile(
     r"suppl\w+|distribut\w+|channels?|profit\w*|margins?|costs?|units?|orders?|returns?|"
     r"competitors?|products?|regions?|mix|volume|market\w*|availability|deliver\w+|"
     r"monitor\w*|trends?|forecast\w*)\b", re.I)
+# opening verb and the lever it moves, used to spot advice that cancels itself out
+MOVE = re.compile(
+    r"^(?:(raise|increase|expand|add|boost)|(cut|reduce|lower|decrease|pause|stop))\s+"
+    r"(?:(?:the|our)\s+)?(pric|stock|inventory|promot|discount)", re.I)
 
 
 def parts(name: str) -> set[str]:
@@ -57,6 +61,7 @@ def check(strategy: Strategy, facts: dict, segments: tuple[str, ...] = ()) -> li
     for f in facts.values():
         known |= parts(f.get("name", ""))
     known = {k for name in known for k in parts(name)}
+    moves: dict[tuple, tuple[bool, int]] = {}
     for i, r in enumerate(strategy.recommendations, 1):
         def fail(why: str):
             errors.append(f"Recommendation {i}: {why}")
@@ -71,6 +76,12 @@ def check(strategy: Strategy, facts: dict, segments: tuple[str, ...] = ()) -> li
         cited = set()
         for k in r.evidence:
             cited |= parts(facts.get(k, {}).get("name", ""))
+        if move := MOVE.match(r.action.strip()):
+            lever = move[3].lower().replace("inventory", "stock")
+            up = bool(move[1])
+            before = moves.setdefault((lever, frozenset(cited)), (up, i))
+            if before[0] != up:
+                fail(f"contradicts recommendation {before[1]}")
         # replace cited names first, so digits or words inside them are not judged
         bare = ID.sub("", text)
         about_cited = False
