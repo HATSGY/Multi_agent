@@ -1,8 +1,10 @@
 import io
 
 import pandas as pd
+import pytest
 
 from app.adapter import guess, read_file
+from app.analysis import DataError
 from app.graph import build
 
 
@@ -57,3 +59,14 @@ def test_nearly_complete_month_needs_confirmation():
 
 def test_no_percentage_from_a_negative_base():
     assert "REV_PCT" not in run(months([-500, 100]))["facts"]
+
+
+def test_question_about_a_named_month():
+    raw = months([100, 900, 300, 500, 500], region="N", product="K")
+    out = build().invoke({"question": "Why did sales fall in March?", "raw": raw,
+                          "mapping": guess(raw.columns), "dayfirst": False})
+    assert out["facts"]["REV_CUR"]["label"] == "Revenue 2026-03"
+    assert out["facts"]["REV_CHANGE"]["raw"] == -600
+    with pytest.raises(DataError, match="Cannot analyse"):
+        build().invoke({"question": "Why did sales fall in January?", "raw": raw,
+                        "mapping": guess(raw.columns), "dayfirst": False})

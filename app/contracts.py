@@ -28,6 +28,7 @@ class DataEngineerInput(Contract):
     mapping: dict[str, str | None] = Field(default_factory=dict)
     dayfirst: bool = True
     last_month_complete: bool = False
+    question: str = ""
 
 
 class DataEngineerOutput(Output):
