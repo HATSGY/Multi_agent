@@ -7,7 +7,7 @@ from app.schemas import Analytics, Fact, RecommendationDetail, Source
 
 Level = Literal["high", "medium", "low"]
 LEVELS: tuple[Level, ...] = ("low", "medium", "high")
-CHANGE = re.compile(r"REV_CHANGE|VOLUME|MIX|PRICE|OTHER|(REG|PROD|ANOM)\d+")
+CHANGE = re.compile(r"REV_CHANGE|VOLUME|MIX|PRICE|OTHER|(REG|PROD|ANOM)(_UP)?\d+")
 RISKS = (
     (r"pric|discount|promot", "A price or promotion change can cut margin or only move demand "
                               "earlier; try it on a small scale first."),

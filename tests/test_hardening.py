@@ -78,3 +78,15 @@ def test_month_length_is_flagged():
     out = run(raw)
     assert out["facts"]["REV_DAY_PCT"]["raw"] == 0
     assert any("month length" in note for note in out["notes"])
+
+
+def test_rise_gets_a_useful_recommendation():
+    out = run(months([500, 1000], region="N", product="K"))
+    assert out["approved"], out["feedback"]
+    assert out["strategy"].recommendations[0].action == "Build on the sales gain in N"
+    assert out["recommendations"][0].priority == "high"
+
+
+def test_one_letter_region_names_pass_review():
+    out = run(months([1000, 500], region="A", product="B"))
+    assert out["approved"], out["feedback"]
