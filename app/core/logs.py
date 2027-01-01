@@ -6,7 +6,6 @@ from datetime import datetime, timezone
 
 from app.graph import RUN_ID
 
-
 REQUEST_ID: ContextVar[str] = ContextVar("request_id", default="-")
 
 
