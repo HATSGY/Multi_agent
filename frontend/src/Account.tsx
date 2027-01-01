@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { api, Me, Member, Role, StoredFile, token } from "./api";
+import { api, Me, Member, Role, StoredFile } from "./api";
 
 const ROLES: Role[] = ["viewer", "analyst", "admin"];
 
@@ -79,9 +79,7 @@ export default function Account({ me, onDeleted }: { me: Me; onDeleted: () => vo
         ))}</tbody></table>
       </>}
       <form onSubmit={submit(async (values) => {
-        const res = await api<{ access_token: string }>("/me/password",
-          { method: "POST", body: JSON.stringify(values) });
-        token.set(res.access_token);
+        await api("/me/password", { method: "POST", body: JSON.stringify(values) });
         setMessage("Password changed");
       })}>
         <input name="current" type="password" placeholder="Current password" required />

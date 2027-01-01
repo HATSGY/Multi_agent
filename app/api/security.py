@@ -6,14 +6,14 @@ import time
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import Argon2Error, InvalidHashError
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import OAuth2PasswordBearer
 
 from app.core import config
 from app.db.models import User
 from app.db.session import get_db
 
-bearer = OAuth2PasswordBearer(tokenUrl="v1/auth/login")
+bearer = OAuth2PasswordBearer(tokenUrl="v1/auth/login", auto_error=False)
 
 
 hasher = PasswordHasher()  # Argon2id
@@ -48,7 +48,20 @@ def make_token(user: User) -> str:
     return jwt.encode(claims, config.jwt_secret(), algorithm="HS256")
 
 
-def current_user(token: str = Depends(bearer), db=Depends(get_db)) -> User:
+def csrf_token(token: str) -> str:
+    return hmac.new(config.jwt_secret().encode(), f"csrf:{token}".encode(), "sha256").hexdigest()
+
+
+def current_user(request: Request, token: str | None = Depends(bearer),
+                 db=Depends(get_db)) -> User:
+    if not token and (token := request.cookies.get("session")):
+        # a browser sends the cookie by itself, so changes also need a header it cannot forge
+        sent = request.headers.get("x-csrf-token", "").encode()
+        if request.method not in ("GET", "HEAD", "OPTIONS") and not hmac.compare_digest(
+                sent, csrf_token(token).encode()):
+            raise HTTPException(403, "Missing or wrong CSRF token")
+    if not token:
+        raise HTTPException(401, "Not authenticated")
     try:
         claims = jwt.decode(token, config.jwt_secret(), algorithms=["HS256"],
                             options={"require": ["exp", "sub"]})

@@ -16,7 +16,7 @@ from app.agents.research import research
 from app.agents.reviewer import reviewer
 from app.agents.strategist import strategist
 from app.agents.writer import writer
-from app.core import config
+from app.core import config, deadline
 from app.llm import Strategy
 from app.schemas import AgentStep
 
@@ -35,7 +35,8 @@ def call_with_timeout(name: str, fn: Callable[[Any], c.Output], inp: Any) -> c.O
     seconds = config.agent_timeout()
     done: list = []
     failed: list = []
-    context = copy_context()
+    with deadline.within(seconds):
+        context = copy_context()  # the agent thread sees its deadline
 
     def work():
         try:

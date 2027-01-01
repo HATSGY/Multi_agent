@@ -3,7 +3,7 @@ import time
 
 from pydantic import BaseModel, ValidationError
 
-from app.core import config
+from app.core import config, deadline
 
 
 class Recommendation(BaseModel):
@@ -44,9 +44,9 @@ def call_gemini(prompt: str, schema: type[BaseModel], tries: int = 3) -> tuple[s
     settings = config.llm()
     if not settings:
         raise RuntimeError("Set GEMINI_API_KEY and GEMINI_MODEL")
-    client = genai.Client(api_key=settings.api_key,
-                          http_options=types.HttpOptions(timeout=30_000))
     for attempt in range(tries):
+        client = genai.Client(api_key=settings.api_key, http_options=types.HttpOptions(
+            timeout=int(deadline.remaining(30) * 1000)))
         try:
             response = client.models.generate_content(
                 model=settings.model, contents=prompt,

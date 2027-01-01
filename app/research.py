@@ -10,7 +10,7 @@ from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
 
-from app.core import config
+from app.core import config, deadline
 from app.schemas import Source
 
 log = logging.getLogger("ops")
@@ -23,7 +23,7 @@ def search(query: str) -> list[dict]:
         data=json.dumps({"query": query, "max_results": 5, "search_depth": "basic"}).encode(),
         headers={"Authorization": f"Bearer {config.search_key()}",
                  "Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=15) as response:
+    with urllib.request.urlopen(request, timeout=deadline.remaining(15)) as response:
         return json.load(response).get("results", [])
 
 

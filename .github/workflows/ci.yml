@@ -33,6 +33,7 @@ jobs:
         run: |
           echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" >> .env
           echo "JWT_SECRET=$(openssl rand -hex 32)" >> .env
+          echo "ALLOW_REGISTRATION=true" >> .env  # the smoke test signs up a throwaway account
       - run: docker compose up -d --build --wait --wait-timeout 240
       - name: Check the dashboard and API through the proxy
         run: |

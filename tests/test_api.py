@@ -26,7 +26,7 @@ def client(tmp_path, monkeypatch):
             yield s
 
     main.app.dependency_overrides[get_db] = db
-    main.attempts.clear()
+    monkeypatch.setattr("app.core.config.ALLOW_REGISTRATION", True)
     yield TestClient(main.app)
     main.app.dependency_overrides.clear()
 

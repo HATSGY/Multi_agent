@@ -1,14 +1,23 @@
 """Sign-up, login, members of an organisation and its audit log."""
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from app.api.common import Page, audit, limit, throttle
+from app.api.common import (
+    Page,
+    account_key,
+    audit,
+    counted,
+    login_limit,
+    signup_limit,
+    throttle,
+)
 from app.api.security import (
+    csrf_token,
     current_user,
     hash_password,
     make_token,
@@ -58,11 +67,7 @@ def save_new(db, user: User):
         raise HTTPException(409, "Username already taken") from None
 
 
-@router.post("/auth/register", status_code=201, dependencies=[Depends(limit)])
-def register(body: NewUser, db=Depends(get_db)):
-    """A new sign-up starts its own organisation and is its admin."""
-    if not config.ALLOW_REGISTRATION:
-        raise HTTPException(403, "Registration is closed")
+def create_organisation(db, body: NewUser) -> User:
     org = Organisation(name=body.username)
     db.add(org)
     db.flush()
@@ -71,21 +76,50 @@ def register(body: NewUser, db=Depends(get_db)):
     save_new(db, user)
     audit(db, user, "organisation.create", org.id)
     db.commit()
-    return {"id": user.id}
+    return user
 
 
-@router.post("/auth/login", dependencies=[Depends(limit)])
-def login(form: OAuth2PasswordRequestForm = Depends(), db=Depends(get_db)):
+@router.post("/auth/register", status_code=201, dependencies=[Depends(signup_limit)])
+def register(body: NewUser, db=Depends(get_db)):
+    """A new sign-up starts its own organisation and is its admin."""
+    if not config.ALLOW_REGISTRATION:
+        raise HTTPException(403, "Registration is closed")
+    return {"id": create_organisation(db, body).id}
+
+
+def signed_in(response: Response, user: User) -> dict:
+    """The browser keeps the cookie; API clients can use the token instead."""
+    token = make_token(user)
+    secure = config.cookie_secure()
+    response.set_cookie("session", token, max_age=3600, httponly=True, secure=secure,
+                        samesite="strict")
+    response.set_cookie("csrf", csrf_token(token), max_age=3600, secure=secure,
+                        samesite="strict")
+    return {"access_token": token, "token_type": "bearer"}
+
+
+@router.post("/auth/logout", status_code=204)
+def logout(response: Response):
+    response.delete_cookie("session")
+    response.delete_cookie("csrf")
+
+
+@router.post("/auth/login", dependencies=[Depends(login_limit)])
+def login(response: Response, form: OAuth2PasswordRequestForm = Depends(),
+          db=Depends(get_db)):
+    failures = account_key(form.username)
+    counted(db, failures, 900, add=False, most=5)  # five failures in 15 minutes
     user = db.scalar(select(User).where(User.username == form.username))
     # hash even for unknown names, so timing does not reveal which accounts exist
     stored = user.password_hash if user else DUMMY_HASH
     if not verify(form.password, stored) or not user or not user.active:
+        counted(db, failures, 900, add=True, most=5)
         raise HTTPException(401, "Wrong username or password")
     if outdated(user.password_hash):  # upgrade old hashes while we have the password
         user.password_hash = hash_password(form.password)
     audit(db, user, "login")
     db.commit()
-    return {"access_token": make_token(user), "token_type": "bearer"}
+    return signed_in(response, user)
 
 
 @router.get("/me")
@@ -94,15 +128,15 @@ def me(user=Depends(current_user), db=Depends(get_db)):
 
 
 @router.post("/me/password")
-def change_password(body: PasswordChange, user=Depends(current_user), db=Depends(get_db)):
-    throttle(f"password:{user.id}")
+def change_password(body: PasswordChange, response: Response, user=Depends(current_user), db=Depends(get_db)):
+    throttle(db, f"password:{user.id}")
     if not verify(body.current, user.password_hash):
         raise HTTPException(403, "The current password is wrong")
     user.password_hash = hash_password(body.new)
     user.token_version += 1  # signs out every other session
     audit(db, user, "password.change")
     db.commit()
-    return {"access_token": make_token(user), "token_type": "bearer"}
+    return signed_in(response, user)
 
 
 @router.get("/members")
@@ -113,7 +147,7 @@ def list_members(page: Page = Depends(), user=Depends(require("admin")), db=Depe
 
 @router.post("/members", status_code=201)
 def add_member(body: NewMember, user=Depends(require("admin")), db=Depends(get_db)):
-    throttle(f"member:{user.id}")
+    throttle(db, f"member:{user.id}")
     new = User(username=body.username, password_hash=hash_password(body.password),
                org_id=user.org_id, role=body.role)
     save_new(db, new)

@@ -40,23 +40,16 @@ export type Member = { id: number; username: string; role: Role; active: boolean
 export type Me = Member & { organisation: string };
 export type StoredFile = { id: number; filename: string; created_at: string };
 
-export const token = {
-  get: () => sessionStorage.getItem("token"),
-  set: (t: string) => sessionStorage.setItem("token", t),
-  clear: () => sessionStorage.removeItem("token"),
-};
+// the login token lives in an HttpOnly cookie that scripts cannot read
+const csrf = () => document.cookie.match(/(?:^|; )csrf=([^;]+)/)?.[1] ?? "";
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
-  const saved = token.get();
-  if (saved) headers.set("Authorization", `Bearer ${saved}`);
+  headers.set("X-CSRF-Token", csrf());
   if (typeof init.body === "string") headers.set("Content-Type", "application/json");
   const res = await fetch(`/api/v1${path}`, { ...init, headers });
   const data = await res.json().catch(() => null);
-  if (res.status === 401 && saved) {
-    token.clear();
-    location.reload();
-  }
+  if (res.status === 401 && !path.startsWith("/auth/") && path !== "/me") location.reload();
   if (!res.ok) {
     const d = data?.detail;
     throw new Error(Array.isArray(d) ? d[0].msg : d ?? `Request failed (${res.status}). Is the API running?`);
@@ -65,7 +58,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export async function downloadFile(path: string, filename: string) {
-  const res = await fetch(`/api/v1${path}`, { headers: { Authorization: `Bearer ${token.get()}` } });
+  const res = await fetch(`/api/v1${path}`);
   if (!res.ok) throw new Error(`Download failed (${res.status})`);
   const link = document.createElement("a");
   link.href = URL.createObjectURL(await res.blob());

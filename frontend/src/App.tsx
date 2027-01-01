@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import Account from "./Account";
-import { api, Dataset, Me, Metrics, Run, RunSummary, token } from "./api";
+import { api, Dataset, Me, Metrics, Run, RunSummary } from "./api";
 import Performance from "./Performance";
 import Results from "./Results";
 
@@ -15,8 +15,7 @@ function Login({ onDone }: { onDone: () => void }) {
       if (register)
         await api("/auth/register", { method: "POST", body: JSON.stringify(Object.fromEntries(data)) });
       const body = new URLSearchParams(data as unknown as Record<string, string>);
-      const res = await api<{ access_token: string }>("/auth/login", { method: "POST", body });
-      token.set(res.access_token);
+      await api("/auth/login", { method: "POST", body });
       onDone();
     } catch (err) {
       setError((err as Error).message);
@@ -146,7 +145,10 @@ function Workspace() {
           {link("runs", "Runs and reports")}
           {link("account", "Account")}
         </nav>
-        <button onClick={() => { token.clear(); location.href = location.pathname; }}>Sign out</button>
+        <button onClick={async () => {
+          await api("/auth/logout", { method: "POST" }).catch(() => null);
+          location.href = location.pathname;
+        }}>Sign out</button>
       </aside>
       <main>
         {!loaded && !error && <p role="status">Loading…</p>}
@@ -213,6 +215,10 @@ function Workspace() {
 }
 
 export default function App() {
-  const [signedIn, setSignedIn] = useState(!!token.get());
+  const [signedIn, setSignedIn] = useState<boolean>();
+  useEffect(() => {
+    api("/me").then(() => setSignedIn(true), () => setSignedIn(false));
+  }, []);
+  if (signedIn === undefined) return <p role="status">Loading…</p>;
   return signedIn ? <Workspace /> : <Login onDone={() => setSignedIn(true)} />;
 }

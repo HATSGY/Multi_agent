@@ -14,11 +14,13 @@ from sqlalchemy import select
 
 from app import llm
 from app.adapter import guess
+from app.api import common
 from app.api.security import scrypt_hash
-from app.db.models import Dataset, User
+from app.db.models import Dataset, RateEvent, User
+from app.db.session import get_db
 from app.graph import build
 from app.services.export import recommendations_csv
-from tests.test_api import client, signin, upload  # noqa: F401  (client is a fixture)
+from tests.test_api import client, main, signin, upload  # noqa: F401  (client is a fixture)
 from tests.test_jobs import sessions
 
 SECRET = "x" * 40
@@ -170,11 +172,9 @@ def test_uploads_can_be_encrypted(client, monkeypatch):  # noqa: F811
     assert run["status"] == "failed" and "cannot be decrypted" in run["error"]
 
 
-def test_rate_limiter_forgets_idle_callers():
-    from app.api import common
-    common.attempts.clear()
-    for i in range(1001):
-        common.attempts[f"old{i}"] = [time.time() - 120]
-    common.throttle("new")
-    assert list(common.attempts) == ["new"]
-    common.attempts.clear()
+def test_rate_limiter_forgets_old_events(client):  # noqa: F811
+    with next(main.app.dependency_overrides[get_db]()) as db:
+        db.add(RateEvent(key="old", at=time.time() - 7200))
+        db.commit()
+        common.throttle(db, "new")
+        assert list(db.scalars(select(RateEvent.key))) == ["new"]

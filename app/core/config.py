@@ -16,7 +16,7 @@ COST_PER_MILLION = float(os.getenv("LLM_COST_PER_MILLION_TOKENS") or 0)
 def cost(tokens: int) -> float | None:
     return round(tokens * COST_PER_MILLION / 1_000_000, 6) if COST_PER_MILLION else None
 
-ALLOW_REGISTRATION = os.getenv("ALLOW_REGISTRATION", "true").lower() == "true"
+ALLOW_REGISTRATION = os.getenv("ALLOW_REGISTRATION", "false").lower() == "true"
 MAX_UNZIPPED_BYTES = 200 * 1024 * 1024
 
 
@@ -81,3 +81,8 @@ def retention_days() -> int:
 
 def data_key() -> str:
     return os.getenv("DATA_ENCRYPTION_KEY", "")
+
+
+def cookie_secure() -> bool:
+    """Only plain-HTTP local use should switch this off."""
+    return os.getenv("COOKIE_SECURE", "true").lower() != "false"
