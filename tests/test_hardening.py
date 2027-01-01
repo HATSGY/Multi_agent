@@ -45,3 +45,11 @@ def test_sheets_join_and_skips_are_reported():
     out = run(read_file(book))
     assert out["facts"]["REV_CUR"]["raw"] == 80
     assert any("'info'" in note for note in out["notes"])
+
+
+def test_nearly_complete_month_needs_confirmation():
+    raw = pd.DataFrame({"date": pd.date_range("2026-01-01", "2026-03-30").strftime("%Y-%m-%d"),
+                        "revenue": 100})
+    assert run(raw)["facts"]["REV_CUR"]["label"] == "Revenue 2026-02"
+    confirmed = run(raw, last_month_complete=True)
+    assert confirmed["facts"]["REV_CUR"]["label"] == "Revenue 2026-03"

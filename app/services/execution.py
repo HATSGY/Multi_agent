@@ -26,7 +26,8 @@ def analyse(filename: str, content: bytes, question: str, request: dict) -> dict
                             "Choose the date order and run again")
         dayfirst = True if date is None else day_first(date)
     return build().invoke({"question": question, "raw": raw, "mapping": mapping,
-                           "dayfirst": dayfirst})
+                           "dayfirst": dayfirst,
+                           "last_month_complete": bool(request.get("last_month_complete"))})
 
 
 def result_of(out: dict) -> dict:

@@ -76,7 +76,8 @@ def prepare(raw: pd.DataFrame, mapping: dict[str, str],
     last = df["date"].max()
     if not last.is_month_end:
         df = df[df["date"] < last.normalize().replace(day=1)]
-        notes.append(f"Excluded {last:%B %Y}: data stops before month end.")
+        notes.append(f"Excluded {last:%B %Y}: data stops before month end. "
+                     "If the month is complete, confirm that and run again.")
     if df["date"].dt.to_period("M").nunique() < 2:
         raise DataError("Need at least two complete months")
     if "cost" not in df:

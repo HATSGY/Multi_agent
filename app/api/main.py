@@ -72,6 +72,7 @@ class NewRun(BaseModel):
     question: str = Field("Why did sales change?", min_length=1, max_length=500)
     mapping: dict[str, str | None] | None = None
     dayfirst: bool | None = None  # None: detect from the file
+    last_month_complete: bool = False  # the user confirms a month that ends early
 
 
 @router.get("/health")

@@ -139,7 +139,8 @@ def merge_names(col: pd.Series) -> pd.Series:
     return key.map(shown).astype("string")
 
 
-def adapt(raw: pd.DataFrame, mapping: dict, dayfirst: bool) -> tuple[pd.DataFrame, list[str]]:
+def adapt(raw: pd.DataFrame, mapping: dict, dayfirst: bool,
+          last_month_complete: bool = False) -> tuple[pd.DataFrame, list[str]]:
     chosen = {k: v for k, v in mapping.items() if v in raw.columns}
     if "date" not in chosen:
         raise DataError("Choose the date column")
@@ -198,10 +199,11 @@ def adapt(raw: pd.DataFrame, mapping: dict, dayfirst: bool) -> tuple[pd.DataFram
     if df.empty:
         raise DataError("No valid rows. Check the column mapping and date format.")
     last = df["date"].max()
-    month_end = last.normalize() + pd.offsets.MonthEnd(0)
-    if (df["date"].dt.day == 1).all() or (month_end - last.normalize()).days <= 2:
-        df.loc[df["date"] == last, "date"] = month_end
-        notes.append(f"Treated {last:%B %Y} as a complete month; check that it is.")
+    monthly = (df["date"].dt.day == 1).all()  # one row per month, dated on the 1st
+    if not last.is_month_end and (monthly or last_month_complete):
+        df.loc[df["date"] == last, "date"] = last.normalize() + pd.offsets.MonthEnd(0)
+        notes.append(f"Treated {last:%B %Y} as a complete month "
+                     + ("(monthly data)." if monthly else "as you confirmed."))
     customers = None
     if buyers is not None:
         newest = df["date"].max()  # leave out the same incomplete month as the analysis

@@ -27,6 +27,7 @@ class DataEngineerInput(Contract):
     raw: pd.DataFrame | None = None  # None: the caller supplies prepared data
     mapping: dict[str, str | None] = Field(default_factory=dict)
     dayfirst: bool = True
+    last_month_complete: bool = False
 
 
 class DataEngineerOutput(Output):
