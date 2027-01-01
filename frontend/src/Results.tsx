@@ -20,10 +20,6 @@ export default function Results({ run, busy, canDecide, onDecide }: Props) {
     </section>
   );
   const monthly = r.analytics.monthly ?? [];
-  // the report is Markdown: show just the recommendations section as text
-  const advice = r.report.split("## Recommendations")[1]?.split("\n## ")[0]
-    .replace(/\*\*|^- /gm, "").trim().split("\n") ?? [];
-
   function download() {
     const link = document.createElement("a");
     link.href = URL.createObjectURL(new Blob([r!.report], { type: "text/markdown" }));
@@ -75,10 +71,10 @@ export default function Results({ run, busy, canDecide, onDecide }: Props) {
       </section>
       {r.customers && <section className="card">
         <h2>Customers, {r.customers.month}</h2>
-        <table><tbody>{r.customers.segments.map((s) => (
+        <div className="scroll"><table><tbody>{r.customers.segments.map((s) => (
           <tr key={s.segment}><td>{s.segment}{s.segment === "lapsed" && " (previous month revenue)"}</td>
             <td>{s.customers}</td><td>{Math.round(s.revenue).toLocaleString()}</td></tr>
-        ))}</tbody></table>
+        ))}</tbody></table></div>
         {r.customers.top_fifth_share != null &&
           <p>Top fifth of customers: {r.customers.top_fifth_share}% of revenue.</p>}
       </section>}
@@ -111,7 +107,7 @@ export default function Results({ run, busy, canDecide, onDecide }: Props) {
               <p><b>How to check:</b> {d.verification}</p>
               <small>{d.confidence_basis}</small>
             </article>)
-          : advice.map((line, i) => <p key={i}>{line}</p>) /* runs saved before this change */}
+          : <p>This older run has no structured recommendations. Download the full report to read them.</p>}
         {!!r.recommendations?.length && <button className="ghost no-print"
           onClick={() => downloadFile(`/runs/${run.id}/recommendations.csv`, `run-${run.id}.csv`)
             .catch((e: Error) => alert(e.message))}>Download CSV</button>}
@@ -129,9 +125,9 @@ export default function Results({ run, busy, canDecide, onDecide }: Props) {
             {run.decision === "approved" ? "Approved" : "Rejected"} by an admin
             {run.decision_comment && `: ${run.decision_comment}`}</p>}
         <h3>Evidence</h3>
-        <table><tbody>{Object.entries(r.facts).map(([id, f]) => (
+        <div className="scroll"><table><tbody>{Object.entries(r.facts).map(([id, f]) => (
           <tr key={id}><td>{id}</td><td>{f.label}</td><td>{f.value}</td></tr>
-        ))}</tbody></table>
+        ))}</tbody></table></div>
       </section>
       {r.sources && <section className="card">
         <h2>Research sources</h2>

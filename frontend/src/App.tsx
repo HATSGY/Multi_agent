@@ -1,8 +1,9 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, lazy, Suspense, useEffect, useRef, useState } from "react";
 import Account from "./Account";
 import { api, Dataset, Me, Metrics, Run, RunSummary } from "./api";
 import Performance from "./Performance";
-import Results from "./Results";
+// the charts are the largest library, so they load only when a run is opened
+const Results = lazy(() => import("./Results"));
 
 function Login({ onDone }: { onDone: () => void }) {
   const [error, setError] = useState("");
@@ -162,7 +163,7 @@ function Workspace() {
         </section>}
         {page === "new" && me && me.role !== "viewer" && <section className="card no-print">
           <h2>New analysis</h2>
-          <input type="file" accept=".csv,.xlsx,.parquet" disabled={!!busy}
+          <input type="file" aria-label="Sales file" accept=".csv,.xlsx,.parquet" disabled={!!busy}
             onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
           {data && <>
             <p>{data.rows} rows. Check the column mapping:</p>
@@ -196,17 +197,17 @@ function Workspace() {
               <input type="checkbox" checked={monthDone} onChange={(e) => setMonthDone(e.target.checked)} />
               {" "}The last month is complete, even if the data ends before month end
             </label>
-            <input value={question} maxLength={500} onChange={(e) => setQuestion(e.target.value)} />
+            <input aria-label="Question" value={question} maxLength={500} onChange={(e) => setQuestion(e.target.value)} />
             <button disabled={!!busy || !question} onClick={analyse}>Run agents</button>
           </>}
           {busy && <p role="status">{busy}</p>}
           {error && <p className="error" role="alert">{error}</p>}
         </section>}
         {runId > 0 && run?.id !== runId && !error && <p role="status">Loading run…</p>}
-        {runId > 0 && run?.id === runId && <Results key={run.id} run={run} busy={!!busy} canDecide={me?.role === "admin"}
+        {runId > 0 && run?.id === runId && <Suspense fallback={<p role="status">Loading report…</p>}><Results key={run.id} run={run} busy={!!busy} canDecide={me?.role === "admin"}
           onDecide={(decision, comment) => attempt("Saving…", async () =>
             setRun(await api<Run>(`/runs/${run.id}/decision`,
-              { method: "POST", body: JSON.stringify({ decision, comment }) })))} />}
+              { method: "POST", body: JSON.stringify({ decision, comment }) })))} /></Suspense>}
         {page === "account" && me && <Account me={me} onDeleted={() => { setRun(undefined); setData(undefined);
           attempt("", loadHistory); }} />}
       </main>

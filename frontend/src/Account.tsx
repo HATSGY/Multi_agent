@@ -47,7 +47,7 @@ export default function Account({ me, onDeleted }: { me: Me; onDeleted: () => vo
       <p>Signed in as {me.username} ({me.role})</p>
       {me.role === "admin" && <>
         <h3>Members</h3>
-        <table><tbody>{members.map((m) => (
+        <div className="scroll"><table><tbody>{members.map((m) => (
           <tr key={m.id}>
             <td>{m.username}{!m.active && " (removed)"}</td>
             <td><select value={m.role} disabled={m.id === me.id}
@@ -58,7 +58,7 @@ export default function Account({ me, onDeleted }: { me: Me; onDeleted: () => vo
               onClick={() => change(m.id, { active: !m.active })}>
               {m.active ? "Remove" : "Restore"}</button>}</td>
           </tr>
-        ))}</tbody></table>
+        ))}</tbody></table></div>
         <form onSubmit={submit(async (values) => {
           await api("/members", { method: "POST", body: JSON.stringify(values) });
           await load();
@@ -70,13 +70,13 @@ export default function Account({ me, onDeleted }: { me: Me; onDeleted: () => vo
         </form>
         <h3>Uploaded files</h3>
         <button className="ghost" onClick={() => attempt(load)}>Refresh</button>
-        <table><tbody>{files.map((f) => (
+        <div className="scroll"><table><tbody>{files.map((f) => (
           <tr key={f.id}>
             <td>{f.filename}</td>
             <td>{new Date(f.created_at).toLocaleDateString()}</td>
             <td><button className="ghost" onClick={() => remove(f)}>Delete</button></td>
           </tr>
-        ))}</tbody></table>
+        ))}</tbody></table></div>
       </>}
       <form onSubmit={submit(async (values) => {
         await api("/me/password", { method: "POST", body: JSON.stringify(values) });
