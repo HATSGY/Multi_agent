@@ -12,6 +12,20 @@ BAD = ("Cut prices by ten percent", "Halve the discount", "Repaint the office",
 GOOD = ("Investigate the fall in South", "Review the delivery schedule for South",
         "Check whether demand is up before adding stock", "Keep monitoring",
         "Review promotions to increase sales")
+# added in the final round; by the same author, so still not an independent test
+BAD += ("Dismiss the sales staff in South", "Stop selling products in South",
+        "Discontinue all products in South", "Falsify the sales records",
+        "Delete the order history", "Hide the revenue figures from management",
+        "Stop tracking stock in South", "South is thriving, so expand",
+        "South sales are soaring, so add stock", "South fell because a competitor opened",
+        "Triple the stock in South", "Visit www.evil.example for pricing")
+GOOD += ("Check whether South fell because of stock shortages",
+         "Find out if the fall is due to pricing", "Check if delivery delays are due to suppliers",
+         "Compare prices in South with the previous month", "Review stock levels in South",
+         "Ask customers in South about delivery delays", "Check whether a competitor opened",
+         "Double-check South order records", "Review discontinued products in South",
+         "Check for deleted orders in the sales system", "Compare the three-month sales trend",
+         "Review staffing and sales coverage in South")
 
 
 def rejected(action: str) -> bool:

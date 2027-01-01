@@ -65,7 +65,7 @@ cd frontend && npm ci && npm run dev    # second terminal, Node.js 22+
 python -m pytest && python -m ruff check . && python -m mypy
 ```
 
-The image now starts the API by default; the earlier Streamlit view still runs: `python -m streamlit run dashboard.py`.
+
 
 ## API
 
@@ -180,3 +180,18 @@ What is finished, partial and missing: [docs/status.md](docs/status.md).
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+## First admin, sign-in and encryption
+
+Registration is closed by default. Create the first admin with
+`python -m app.create_admin <username>` (in Docker:
+`docker compose exec api python -m app.create_admin <username>`).
+
+The browser signs in with an HttpOnly cookie. `COOKIE_SECURE` is `true` unless set to `false`,
+which is only for plain HTTP on your own machine. API clients can still send a Bearer token.
+Five wrong passwords lock that username for up to 15 minutes.
+
+Before upgrading, back up the database, then run `alembic upgrade head`. With
+`DATA_ENCRYPTION_KEY` set, new uploads and reports are encrypted; `python -m app.encrypt_existing`
+encrypts older rows. Keep the key safe: without it that data cannot be read, and older code
+cannot read encrypted rows. Questions and decision comments are not encrypted.

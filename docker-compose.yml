@@ -24,6 +24,7 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD}@db:5432/bi
       RUN_MODE: worker
+      COOKIE_SECURE: "false"  # this file serves plain HTTP on localhost only
     depends_on:
       db:
         condition: service_healthy

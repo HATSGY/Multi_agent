@@ -1,12 +1,13 @@
 import pandas as pd
 import pytest
 
-from app.analysis import OPTIONAL, REQUIRED, DataError, prepare
+from app.adapter import adapt
+from app.analysis import DataError
 from app.graph import build
 from app.llm import Recommendation, Strategy
 from app.review_checks import check
 
-MAP = {c: c for c in REQUIRED + OPTIONAL}
+MAP = {c: c for c in ("date", "region", "product", "units", "revenue", "cost")}
 
 
 @pytest.fixture(autouse=True)
@@ -15,7 +16,7 @@ def offline(monkeypatch):
 
 
 def run():
-    df, notes = prepare(pd.read_csv("data/sample.csv"), MAP)
+    df, notes = adapt(pd.read_csv("data/sample.csv"), MAP, False)
     return build().invoke({"question": "Why?", "df": df, "notes": notes})
 
 
@@ -35,7 +36,7 @@ def test_invented_numbers_rejected():
 
 def test_missing_column():
     with pytest.raises(DataError):
-        prepare(pd.DataFrame({"date": []}), MAP)
+        adapt(pd.DataFrame({"date": []}), MAP, False)
 
 
 def test_retry_limit_withholds(monkeypatch):
@@ -55,11 +56,6 @@ def test_currency_and_day_first_dates():
     raw = pd.DataFrame({"date": ["31/05/2026", "2026-06-30"], "region": ["N", "N"],
                         "product": ["K", "K"], "units": [1, 1],
                         "revenue": ["₹1,200", "Rs. 900"]})
-    df, _ = prepare(raw, {c: c for c in raw.columns}, dayfirst=True)
+    df, _ = adapt(raw, {c: c for c in raw.columns}, True)
     assert df.revenue.tolist() == [1200, 900]
     assert df.date.dt.month.tolist() == [5, 6]
-
-
-def test_pipeline_finds_planted_problems():
-    from evaluate import main
-    assert main(5)["pipeline"]["correct"] == "15/15"

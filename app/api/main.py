@@ -22,8 +22,8 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.adapter import guess, read_file
 from app.analysis import DataError, clean
-from app.api import accounts
-from app.api.common import Page, attempts, audit, throttle
+from app.api import accounts, ops
+from app.api.common import Page, audit, throttle
 from app.api.hardening import harden
 from app.api.security import current_user, require
 from app.core import config, logs
@@ -65,13 +65,14 @@ app = FastAPI(title="Multi-Agent BI API", lifespan=lifespan)
 harden(app)
 router = APIRouter()
 router.include_router(accounts.router)
-__all__ = ["app", "attempts"]
+app.include_router(ops.router)
 
 
 class NewRun(BaseModel):
     question: str = Field("Why did sales change?", min_length=1, max_length=500)
     mapping: dict[str, str | None] | None = None
     dayfirst: bool | None = None  # None: detect from the file
+    last_month_complete: bool = False  # the user confirms a month that ends early
 
 
 @router.get("/health")
@@ -92,7 +93,7 @@ def ready(db=Depends(get_db)):
 
 @router.post("/datasets", status_code=201)
 def upload(file: UploadFile, user=Depends(require("analyst")), db=Depends(get_db)):
-    throttle(f"upload:{user.id}")
+    throttle(db, f"upload:{user.id}")
     # a display name only: no folders or control characters
     name = (file.filename or "").replace("\\", "/").rsplit("/", 1)[-1]
     name = "".join(c for c in name if c.isprintable())[-200:]
@@ -133,7 +134,7 @@ def parse(name: str, content: bytes):
 def start_run(dataset_id: int, body: NewRun, response: Response,
               user=Depends(require("analyst")), db=Depends(get_db),
               idempotency_key: str | None = Header(None, min_length=8, max_length=100)):
-    throttle(f"run:{user.id}")
+    throttle(db, f"run:{user.id}")
     data = db.get(Dataset, dataset_id)
     if not data or data.org_id != user.org_id:
         raise HTTPException(404, "Dataset not found")

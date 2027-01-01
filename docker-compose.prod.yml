@@ -3,6 +3,7 @@ services:
   api:
     environment:
       ALLOW_REGISTRATION: "false"
+      COOKIE_SECURE: "true"
 
   web:
     volumes:

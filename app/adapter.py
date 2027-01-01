@@ -3,7 +3,7 @@ import re
 
 import pandas as pd
 
-from app.analysis import MAX_ROWS, DataError, parse_dates, to_number
+from app.analysis import MAX_ROWS, DataError, clean, parse_dates, to_number
 from app.core import config
 from app.services.segmentation import segment_customers
 
@@ -74,12 +74,39 @@ def read_file(file) -> pd.DataFrame:
             except UnicodeDecodeError:
                 continue
         raise DataError("Unknown text encoding")
-    sheets = [s for s in pd.read_excel(file, sheet_name=None).values() if len(s)]
-    if not sheets:
+    return join_sheets(pd.read_excel(file, sheet_name=None))
+
+
+def join_sheets(book: dict) -> pd.DataFrame:
+    """Joins sheets with the same columns, ignoring case and spaces; reports the rest."""
+    used: list[pd.DataFrame] = []
+    names: dict[str, str] = {}
+    notes: list[str] = []
+
+    def key(column):
+        return " ".join(str(column).split()).casefold()
+
+    for title, sheet in book.items():
+        if not len(sheet):
+            notes.append(f"Skipped sheet {clean(str(title))!r}: it has no rows.")
+            continue
+        keys = [key(c) for c in sheet.columns]
+        if not used:
+            names = dict(zip(keys, sheet.columns))
+        if len(set(keys)) != len(keys) and used:
+            notes.append(f"Skipped sheet {clean(str(title))!r}: two columns have the same name.")
+        elif set(keys) != set(names):
+            notes.append(f"Skipped sheet {clean(str(title))!r}: its columns differ from "
+                         "the first sheet with data.")
+        else:
+            if used:
+                sheet = sheet.rename(columns={c: names[key(c)] for c in sheet.columns})
+            used.append(sheet)
+    if not used:
         raise DataError("The workbook is empty")
-    # join yearly sheets that share the same columns; ignore other tabs
-    return pd.concat([s for s in sheets if list(s.columns) == list(sheets[0].columns)],
-                     ignore_index=True)
+    joined = pd.concat(used, ignore_index=True)
+    joined.attrs = {"notes": notes}
+    return joined
 
 
 def day_first(col: pd.Series, default: bool = True) -> bool:
@@ -104,7 +131,18 @@ def ambiguous_dates(col: pd.Series) -> bool:
     return bool(first.max() <= 12 and second.max() <= 12 and (first != second).any())
 
 
-def adapt(raw: pd.DataFrame, mapping: dict, dayfirst: bool) -> tuple[pd.DataFrame, list[str]]:
+def merge_names(col: pd.Series) -> pd.Series:
+    """'North', 'north ' and 'NORTH' are one name, shown in its commonest spelling."""
+    # characters that could form links or HTML are stripped before names are compared
+    text = col.astype("string").fillna("Unknown").map(lambda v: clean(v)[:60] or None,
+                                                      na_action="ignore").astype("string")
+    key = text.str.casefold()
+    shown = text.groupby(key).agg(lambda names: names.value_counts().index[0])
+    return key.map(shown).astype("string")
+
+
+def adapt(raw: pd.DataFrame, mapping: dict, dayfirst: bool,
+          last_month_complete: bool = False) -> tuple[pd.DataFrame, list[str]]:
     chosen = {k: v for k, v in mapping.items() if v in raw.columns}
     if "date" not in chosen:
         raise DataError("Choose the date column")
@@ -114,7 +152,7 @@ def adapt(raw: pd.DataFrame, mapping: dict, dayfirst: bool) -> tuple[pd.DataFram
         raise DataError("Each field needs its own column")
     if len(raw) > MAX_ROWS:
         raise DataError(f"File has more than {MAX_ROWS:,} rows")
-    notes: list[str] = []
+    notes: list[str] = list(raw.attrs.get("notes", []))
     repeats = int(raw.duplicated().sum())
     if repeats:
         notes.append(f"{repeats:,} identical rows found and kept; check them.")
@@ -125,7 +163,7 @@ def adapt(raw: pd.DataFrame, mapping: dict, dayfirst: bool) -> tuple[pd.DataFram
     df = pd.DataFrame({"date": parse_dates(raw[chosen["date"]], dayfirst)})
     for field in ("region", "product"):
         if field in chosen:
-            df[field] = raw[chosen[field]].astype("string").str.strip().fillna("Unknown")
+            df[field] = merge_names(raw[chosen[field]])
         else:
             df[field] = "All"
             notes.append(f"No {field} column found, so there is no {field} breakdown.")
@@ -163,21 +201,31 @@ def adapt(raw: pd.DataFrame, mapping: dict, dayfirst: bool) -> tuple[pd.DataFram
     if df.empty:
         raise DataError("No valid rows. Check the column mapping and date format.")
     last = df["date"].max()
-    month_end = last.normalize() + pd.offsets.MonthEnd(0)
-    if (df["date"].dt.day == 1).all() or (month_end - last.normalize()).days <= 2:
-        df.loc[df["date"] == last, "date"] = month_end
-        notes.append(f"Treated {last:%B %Y} as a complete month; check that it is.")
+    monthly = (df["date"].dt.day == 1).all()  # one row per month, dated on the 1st
+    if not last.is_month_end and (monthly or last_month_complete):
+        df.loc[df["date"] == last, "date"] = last.normalize() + pd.offsets.MonthEnd(0)
+        notes.append(f"Treated {last:%B %Y} as a complete month "
+                     + ("(monthly data)." if monthly else "as you confirmed."))
+    daily = not monthly and df["date"].dt.normalize().groupby(
+        df["date"].dt.to_period("M")).nunique().median() >= 15
+    last = df["date"].max()
+    if not last.is_month_end:
+        df = df[df["date"] < last.normalize().replace(day=1)]
+        notes.append(f"Excluded {last:%B %Y}: data stops before month end. "
+                     "If the month is complete, confirm that and run again.")
+    if df["date"].dt.to_period("M").nunique() < 2:
+        raise DataError("Need at least two complete months")
+    if "cost" not in df:
+        notes.append("No cost column, so profit is not reported.")
     customers = None
     if buyers is not None:
-        newest = df["date"].max()  # leave out the same incomplete month as the analysis
-        rows = df if newest.is_month_end else df[
-            df["date"] < newest.normalize().replace(day=1)]
-        customers = segment_customers(rows["date"], buyers.loc[rows.index], rows["revenue"])
+        customers = segment_customers(df["date"], buyers.loc[df.index], df["revenue"])
         notes.append("Customer segments use this file only: 'new' means not seen earlier in it.")
     # one row per month, region and product keeps large files fast
     keys = [df["date"].dt.to_period("M").rename("month"), "region", "product"]
     how = {c: "max" if c == "date" else "sum" for c in df.columns
            if c not in ("region", "product")}
     out = df.groupby(keys).agg(how).reset_index().drop(columns="month")
-    out.attrs = {"dropped": dropped, "duplicates": repeats, "customers": customers}
+    out.attrs = {"dropped": dropped, "duplicates": repeats, "customers": customers,
+                 "daily": bool(daily)}
     return out, notes

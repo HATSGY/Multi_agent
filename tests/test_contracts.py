@@ -32,7 +32,7 @@ def test_bad_output_is_refused():
         c.ResearchOutput(sources=[], surprise=1)
 
 
-def test_streamed_updates_match_what_the_dashboard_reads(monkeypatch):
+def test_streamed_updates_carry_every_output(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("TAVILY_API_KEY", raising=False)
     seen = state()

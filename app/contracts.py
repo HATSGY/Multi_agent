@@ -27,6 +27,8 @@ class DataEngineerInput(Contract):
     raw: pd.DataFrame | None = None  # None: the caller supplies prepared data
     mapping: dict[str, str | None] = Field(default_factory=dict)
     dayfirst: bool = True
+    last_month_complete: bool = False
+    question: str = ""
 
 
 class DataEngineerOutput(Output):
@@ -34,11 +36,13 @@ class DataEngineerOutput(Output):
     notes: list[str] = Field(default_factory=list)
     quality: QualityReport | None = None
     customers: dict | None = None
+    daily: bool = False
 
 
 class AnalystInput(Contract):
     df: pd.DataFrame
     question: str
+    daily: bool = False
 
 
 class AnalystOutput(Output):

@@ -1,29 +1,52 @@
 """Shared by the API modules: rate limit, audit trail and paging."""
+import hashlib
 import time
-from collections import defaultdict
 
-from fastapi import HTTPException, Query, Request, Response
-from sqlalchemy import func, select
+from fastapi import Depends, HTTPException, Query, Request, Response
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
 
-from app.db.models import AuditLog, User
-
-attempts: dict[str, list[float]] = defaultdict(list)  # per process only
-
-
-def throttle(key: str):
-    """At most 10 calls a minute for one key."""
-    cutoff = time.time() - 60
-    if len(attempts) > 1000:  # forget callers who have gone quiet
-        for old in [k for k, seen in attempts.items() if not seen or seen[-1] <= cutoff]:
-            del attempts[old]
-    attempts[key] = [t for t in attempts[key] if t > cutoff]
-    if len(attempts[key]) >= 10:
-        raise HTTPException(429, "Too many attempts; wait a minute")
-    attempts[key].append(time.time())
+from app.db.models import AuditLog, RateEvent, User
+from app.db.session import get_db
 
 
-def limit(request: Request):
-    throttle(f"ip:{request.client.host if request.client else 'unknown'}")
+def counted(db, key: str, window: int, *, add: bool, most: int) -> None:
+    """Refuses a key that already has `most` events in the window; optionally adds one.
+    Uses its own transaction, so the count stays even when the request is then refused."""
+    with Session(db.get_bind()) as own:
+        if own.get_bind().dialect.name == "postgresql":  # count and add as one step
+            own.execute(select(func.pg_advisory_xact_lock(func.hashtext(key))))
+        now = time.time()
+        own.execute(delete(RateEvent).where(RateEvent.at < now - 3600))
+        seen = own.scalars(select(func.count(RateEvent.id)).where(
+            RateEvent.key == key, RateEvent.at > now - window)).one()
+        if seen >= most:
+            own.commit()
+            raise HTTPException(429, "Too many attempts; wait a while and try again")
+        if add:
+            own.add(RateEvent(key=key, at=now))
+        own.commit()
+
+
+def throttle(db, key: str, most: int = 10, window: int = 60):
+    counted(db, key, window, add=True, most=most)
+
+
+def address(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def login_limit(request: Request, db=Depends(get_db)):
+    throttle(db, f"login:{address(request)}", most=20)
+
+
+def signup_limit(request: Request, db=Depends(get_db)):
+    throttle(db, f"signup:{address(request)}")
+
+
+def account_key(username: str) -> str:
+    # hashed: people sometimes type a password into the username box
+    return "fail:" + hashlib.sha256(username.casefold().encode()).hexdigest()
 
 
 def audit(db, user: User, action: str, target: object = ""):

@@ -34,7 +34,7 @@ def find_anomalies(df: pd.DataFrame) -> list[Anomaly]:
                            aggfunc="sum").reindex(months)
     factors = seasonal_factors(table)
     adjusted = bool((factors != 1).any())
-    found = []
+    segments = []
     for (region, product), series in table.items():
         first = series.first_valid_index()
         if first is None:
@@ -46,14 +46,20 @@ def find_anomalies(df: pd.DataFrame) -> list[Anomaly]:
         typical = history.median()
         if len(history) < MIN_HISTORY or typical <= 0:
             continue
-        mad = (history - typical).abs().median()
-        scale = max(1.4826 * mad, 0.05 * typical)  # floor for near-constant history
+        spread = (history - typical).abs() / typical
+        segments.append((region, product, history, latest, typical, actual, factor, spread))
+    # a short history gives a poor noise estimate, so blend it with all segments'
+    pooled = pd.concat([s[-1] for s in segments]).median() if segments else 0.0
+    found = []
+    for region, product, history, latest, typical, actual, factor, spread in segments:
+        noise = (spread.median() + pooled) / 2
+        scale = typical * max(1.4826 * noise, 0.03)  # floor for near-constant history
         score = (latest - typical) / scale
-        if abs(score) >= 3.5:
+        if abs(score) >= 4:
             found.append(Anomaly(
                 segment=f"{region} / {product}"[:60], latest=actual,
                 typical=typical * factor,
-                score=round(score, 1), severity="high" if abs(score) >= 6 else "medium",
+                score=round(score, 1), severity="high" if abs(score) >= 7 else "medium",
                 reason=f"{actual:,.0f} against a typical {typical * factor:,.0f} "
                        f"over {len(history)} months"
                        + (" (adjusted for season)" if adjusted else "")))
