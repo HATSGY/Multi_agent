@@ -6,6 +6,7 @@ import pytest
 from app.adapter import guess, read_file
 from app.analysis import DataError
 from app.graph import build
+from evaluation.run import anomaly_scores
 
 
 def run(raw, **extra):
@@ -90,3 +91,9 @@ def test_rise_gets_a_useful_recommendation():
 def test_one_letter_region_names_pass_review():
     out = run(months([1000, 500], region="A", product="B"))
     assert out["approved"], out["feedback"]
+
+
+def test_moderate_drop_detection_does_not_regress():
+    scores = anomaly_scores(range(60))
+    assert scores["recall_by_effect"]["-15%"] >= 0.3
+    assert scores["precision"] >= 0.89
