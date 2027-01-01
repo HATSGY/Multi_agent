@@ -40,6 +40,7 @@ function Workspace() {
   const [question, setQuestion] = useState("Why did sales change?");
   const [run, setRun] = useState<Run>();
   const [order, setOrder] = useState("");
+  const [monthDone, setMonthDone] = useState(false);
   // the same key is sent again if a request fails, so a retry cannot start a second run
   const pending = useRef({ request: "", key: "" });
   const [history, setHistory] = useState<RunSummary[]>([]);
@@ -98,11 +99,12 @@ function Workspace() {
     body.append("file", file);
     setData(undefined);
     setRun(undefined);
+    setMonthDone(false);
     setData(await api<Dataset>("/datasets", { method: "POST", body }));
   });
   const analyse = () => attempt("Agents are working…", async () => {
     const body = JSON.stringify({ question, mapping: data!.mapping,
-      dayfirst: order ? order === "dmy" : null });
+      dayfirst: order ? order === "dmy" : null, last_month_complete: monthDone });
     const request = `${data!.id}:${body}`;
     if (pending.current.request !== request)
       pending.current = { request, key: `${Date.now()}-${Math.random().toString(36).slice(2)}` };
@@ -187,6 +189,10 @@ function Workspace() {
                 <option value="dmy">Day / month / year</option>
                 <option value="mdy">Month / day / year</option>
               </select>
+            </label>
+            <label>
+              <input type="checkbox" checked={monthDone} onChange={(e) => setMonthDone(e.target.checked)} />
+              {" "}The last month is complete, even if the data ends before month end
             </label>
             <input value={question} maxLength={500} onChange={(e) => setQuestion(e.target.value)} />
             <button disabled={!!busy || !question} onClick={analyse}>Run agents</button>
