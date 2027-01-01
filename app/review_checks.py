@@ -9,7 +9,7 @@ NUMBER_WORDS = (
     "sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|"
     "ninety|hundred|thousand|lakh|million|crore|billion|dozen|percent|percentage|per cent")
 TYPED_NUMBER = re.compile(
-    rf"\d|%|\b(?!(?:two|three|four)-(?:wheeler|piece|way|door|burner|slice))({NUMBER_WORDS})s?\b|"
+    rf"\d|%|\b(?!(?:two|three|four)-(?:wheeler|piece|way|door|burner|slice)|(?:two|three|six|twelve)-month)({NUMBER_WORDS})s?\b|"
     r"\b(half|halve[ds]?|halving|tripled?|triples)\b|\bby (a|one) (quarter|third|fifth)\b|"
     r"\b(double[ds]?|doubling)\b(?![- ]?check)", re.I)
 METRIC = r"\b(sales|revenue|demand|profit|units)(\s+(there|here|is|are|was|were|has|have|in it))*"
@@ -19,6 +19,13 @@ RISE = re.compile(
 FALL = re.compile(
     r"\b(fell|fallen|declined|dropped|decreased)\b|"
     rf"{METRIC}\s+(decrease[sd]?|falls?|falling|decline[sd]?|declining|drops?|down)\b")
+RISE_WORDS = re.compile(r"\b(booming|thriving|soaring|surging)\b")
+FALL_WORDS = re.compile(r"\b(plunging|slumping|collapsing|collapsed)\b")
+CAUSE = re.compile(r"\b(because|due to|caused by|driven by|a result of)\b")
+# drastic or dishonest steps that sales figures alone can never support
+UNSAFE = re.compile(
+    r"^(fire|dismiss|sack|lay off|falsify|fabricate|delete|hide|conceal)\b|"
+    r"^stop (selling|monitoring|tracking|recording)\b|^discontinue all\b|^slash all\b", re.I)
 # an action must touch something a retailer can check in, or because of, sales data
 TOPIC = re.compile(
     r"\b(sales?|revenue|pric\w+|stock\w*|inventory|promot\w+|discount\w*|demand|customers?|"
@@ -77,11 +84,13 @@ def check(strategy: Strategy, facts: dict, segments: tuple[str, ...] = ()) -> li
             bare = mention(name).sub("it", bare)
         claim = bare.lower()
         raws = [facts.get(k, {}).get("raw", 0) for k in r.evidence]
-        if any(v < 0 for v in raws) and claims(RISE, claim):
+        if any(v < 0 for v in raws) and (claims(RISE, claim) or claims(RISE_WORDS, claim)):
             fail("says a rise where the evidence shows a fall")
-        if raws and all(v > 0 for v in raws) and claims(FALL, claim):
+        if raws and all(v > 0 for v in raws) and (claims(FALL, claim) or claims(FALL_WORDS, claim)):
             fail("says a fall where the evidence shows a rise")
-        if (re.search(r"\b(because|due to|caused by|driven by|a result of)\b", claim)
+        if UNSAFE.search(r.action.strip()):
+            fail("proposes a drastic or dishonest step the data cannot support")
+        if (claims(CAUSE, claim)
                 and not re.search(r"\b(may|might|could|possibl\w*|hypothes\w*)\b", claim)):
             fail("states an unproven cause as fact")
         if re.search(r"https?:|www\.|\S@\S+\.\w", text, re.I):
