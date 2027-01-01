@@ -20,3 +20,8 @@ def test_names_merge_across_case_and_spaces():
     out = run(months([100, 60], region=["North", " north "], product=["K", "k"]))
     assert [r["region"] for r in out["analytics"]["regions"]] == ["North"]
     assert out["facts"]["REG1"]["raw"] == -40
+
+
+def test_rules_advice_passes_when_sales_rise():
+    out = run(months([500, 1000], region="N", product="K"))
+    assert out["approved"], out["feedback"]

@@ -20,7 +20,7 @@ def rule_strategy(facts: dict) -> Strategy:
                 evidence=[key]))
     if not recs:
         recs.append(Recommendation(action="Keep monitoring", evidence=["REV_CHANGE"],
-                                   reason="No region or product fell. Change: {REV_CHANGE}."))
+                                   reason="Total revenue change: {REV_CHANGE}."))
     return Strategy(recommendations=recs)
 
 
