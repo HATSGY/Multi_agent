@@ -12,12 +12,17 @@ log = logging.getLogger("ops")
 def rule_strategy(facts: dict) -> Strategy:
     recs = []
     for key, f in facts.items():
-        if re.fullmatch(r"(REG|PROD)1", key):
+        if re.fullmatch(r"(REG|PROD)1", key) and f["name"] != "Unknown":
             recs.append(Recommendation(
                 action=f"Investigate the fall in {f['name']}",
                 reason=f"Revenue there changed by {{{key}}}. Check stock, pricing and promotions "
                        "as possible causes (hypotheses).",
                 evidence=[key]))
+    if not recs and facts["REV_CHANGE"]["raw"] < 0:
+        recs.append(Recommendation(
+            action="Investigate the overall fall in revenue", evidence=["REV_CHANGE"],
+            reason="Total revenue change: {REV_CHANGE}. Check orders, pricing and stock "
+                   "as possible causes (hypotheses)."))
     if not recs:
         recs.append(Recommendation(action="Keep monitoring", evidence=["REV_CHANGE"],
                                    reason="Total revenue change: {REV_CHANGE}."))

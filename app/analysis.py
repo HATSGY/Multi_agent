@@ -140,6 +140,8 @@ def analyse(df: pd.DataFrame) -> dict[str, dict]:
             (r1 - r0) - volume - mix - price)
 
     for dim, tag in (("region", "REG"), ("product", "PROD")):
+        if set(df[dim]) == {"All"}:  # the file has no such column
+            continue
         delta = b.groupby(dim)["revenue"].sum().sub(
             a.groupby(dim)["revenue"].sum(), fill_value=0).sort_values()
         for i, (name, d) in enumerate(delta[delta < 0].head(3).items(), 1):

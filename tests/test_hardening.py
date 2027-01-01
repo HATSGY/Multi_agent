@@ -25,3 +25,9 @@ def test_names_merge_across_case_and_spaces():
 def test_rules_advice_passes_when_sales_rise():
     out = run(months([500, 1000], region="N", product="K"))
     assert out["approved"], out["feedback"]
+
+
+def test_no_region_or_product_column():
+    out = run(months([1000, 500]))
+    assert out["approved"], out["feedback"]
+    assert [r.action for r in out["recommendations"]] == ["Investigate the overall fall in revenue"]
