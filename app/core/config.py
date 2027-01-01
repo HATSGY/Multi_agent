@@ -81,3 +81,8 @@ def data_key() -> str:
 def cookie_secure() -> bool:
     """Only plain-HTTP local use should switch this off."""
     return os.getenv("COOKIE_SECURE", "true").lower() != "false"
+
+
+def metrics_token() -> str:
+    """Empty keeps /ops/metrics switched off."""
+    return os.getenv("METRICS_TOKEN", "")

@@ -22,7 +22,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.adapter import guess, read_file
 from app.analysis import DataError, clean
-from app.api import accounts
+from app.api import accounts, ops
 from app.api.common import Page, audit, throttle
 from app.api.hardening import harden
 from app.api.security import current_user, require
@@ -65,6 +65,7 @@ app = FastAPI(title="Multi-Agent BI API", lifespan=lifespan)
 harden(app)
 router = APIRouter()
 router.include_router(accounts.router)
+app.include_router(ops.router)
 
 
 class NewRun(BaseModel):
