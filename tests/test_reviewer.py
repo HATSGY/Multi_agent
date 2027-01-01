@@ -103,3 +103,20 @@ def test_only_transient_errors_are_retried(monkeypatch, code, calls):
     with pytest.raises(Failure):
         llm.call_gemini("x", llm.Suggestions, tries=2)
     assert len(seen) == calls
+
+
+def pair(first, second, evidence=("REG1", "REG1")):
+    recs = [Recommendation(action=a, evidence=[e]) for a, e in zip((first, second), evidence)]
+    errors = check(Strategy(recommendations=recs), FACTS, ("South", "North", "Kettle", "Mixer"))
+    return [e for e in errors if "contradicts" in e]
+
+
+def test_opposite_moves_on_one_segment_are_rejected():
+    assert pair("Raise prices in South", "Cut prices in South")
+    assert pair("Add stock in South", "Reduce inventory in South")
+
+
+def test_compatible_moves_pass():
+    assert not pair("Raise prices in South", "Add stock in South")
+    assert not pair("Add stock in South", "Increase stock in South")
+    assert not pair("Add stock in South", "Reduce stock of Kettle", ("REG1", "PROD1"))
