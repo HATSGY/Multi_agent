@@ -36,11 +36,13 @@ class DataEngineerOutput(Output):
     notes: list[str] = Field(default_factory=list)
     quality: QualityReport | None = None
     customers: dict | None = None
+    daily: bool = False
 
 
 class AnalystInput(Contract):
     df: pd.DataFrame
     question: str
+    daily: bool = False
 
 
 class AnalystOutput(Output):

@@ -6,5 +6,5 @@ from app.services.analytics import analyse_history
 
 
 def analyst(inp: AnalystInput) -> AnalystOutput:
-    focus, facts = focus_facts(inp.question, analyse(inp.df))
+    focus, facts = focus_facts(inp.question, analyse(inp.df, inp.daily))
     return AnalystOutput(facts=facts, focus=focus, analytics=analyse_history(inp.df))

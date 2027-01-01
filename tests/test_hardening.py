@@ -70,3 +70,11 @@ def test_question_about_a_named_month():
     with pytest.raises(DataError, match="Cannot analyse"):
         build().invoke({"question": "Why did sales fall in January?", "raw": raw,
                         "mapping": guess(raw.columns), "dayfirst": False})
+
+
+def test_month_length_is_flagged():
+    raw = pd.DataFrame({"date": pd.date_range("2026-01-01", "2026-02-28").strftime("%Y-%m-%d"),
+                        "revenue": 100})
+    out = run(raw)
+    assert out["facts"]["REV_DAY_PCT"]["raw"] == 0
+    assert any("month length" in note for note in out["notes"])

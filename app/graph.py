@@ -60,6 +60,7 @@ class State(TypedDict, total=False):
     mapping: dict
     dayfirst: bool
     last_month_complete: bool
+    daily: bool
     quality: Any
     customers: dict | None
     anomalies: list

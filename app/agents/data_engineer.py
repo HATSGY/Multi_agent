@@ -24,7 +24,16 @@ def data_engineer(inp: DataEngineerInput) -> DataEngineerOutput:
             notes.append(f"You asked about {target.strftime('%B %Y')}, so later months "
                          "are left out of this analysis.")
     facts = table.attrs
+    totals = df.groupby(df["date"].dt.to_period("M"))["revenue"].sum().sort_index()
+    if facts["daily"] and len(totals) > 1 and totals.iloc[-2] > 0:
+        before, after = totals.iloc[-2], totals.iloc[-1]
+        change = (after - before) / before
+        per_day = (after / totals.index[-1].days_in_month) / (
+            before / totals.index[-2].days_in_month) - 1
+        if abs(change) >= 0.01 and abs(per_day) < abs(change) / 2:
+            notes.append("Most of the revenue change comes from month length: per calendar "
+                         f"day it changed by {per_day:+.1%}.")
     quality = quality_report(inp.raw, df, inp.mapping, facts["dropped"],
                              facts["duplicates"], notes)
     return DataEngineerOutput(df=df, notes=notes, quality=quality,
-                              customers=facts["customers"])
+                              customers=facts["customers"], daily=facts["daily"])

@@ -204,6 +204,8 @@ def adapt(raw: pd.DataFrame, mapping: dict, dayfirst: bool,
         df.loc[df["date"] == last, "date"] = last.normalize() + pd.offsets.MonthEnd(0)
         notes.append(f"Treated {last:%B %Y} as a complete month "
                      + ("(monthly data)." if monthly else "as you confirmed."))
+    daily = not monthly and df["date"].dt.normalize().groupby(
+        df["date"].dt.to_period("M")).nunique().median() >= 15
     customers = None
     if buyers is not None:
         newest = df["date"].max()  # leave out the same incomplete month as the analysis
@@ -216,5 +218,6 @@ def adapt(raw: pd.DataFrame, mapping: dict, dayfirst: bool,
     how = {c: "max" if c == "date" else "sum" for c in df.columns
            if c not in ("region", "product")}
     out = df.groupby(keys).agg(how).reset_index().drop(columns="month")
-    out.attrs = {"dropped": dropped, "duplicates": repeats, "customers": customers}
+    out.attrs = {"dropped": dropped, "duplicates": repeats, "customers": customers,
+                 "daily": bool(daily)}
     return out, notes
