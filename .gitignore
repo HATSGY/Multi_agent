@@ -9,3 +9,6 @@ frontend/dist/
 
 # database backups hold real data
 *.dump
+e2e.db
+frontend/test-results/
+frontend/playwright-report/
