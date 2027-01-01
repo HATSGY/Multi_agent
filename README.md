@@ -65,7 +65,7 @@ cd frontend && npm ci && npm run dev    # second terminal, Node.js 22+
 python -m pytest && python -m ruff check . && python -m mypy
 ```
 
-The image now starts the API by default; the earlier Streamlit view still runs: `python -m streamlit run dashboard.py`.
+
 
 ## API
 

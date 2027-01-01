@@ -47,11 +47,6 @@ def research_market() -> str:
     return os.getenv("RESEARCH_MARKET", "India")
 
 
-def app_password() -> str:
-    """Optional password for the Streamlit view."""
-    return os.getenv("APP_PASSWORD", "")
-
-
 def agent_timeout() -> float:
     """Longest one agent may take. The default leaves room for the LLM retries."""
     seconds = float(os.getenv("AGENT_TIMEOUT_SECONDS") or 240)
