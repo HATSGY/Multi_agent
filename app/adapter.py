@@ -133,7 +133,9 @@ def ambiguous_dates(col: pd.Series) -> bool:
 
 def merge_names(col: pd.Series) -> pd.Series:
     """'North', 'north ' and 'NORTH' are one name, shown in its commonest spelling."""
-    text = col.astype("string").str.split().str.join(" ").fillna("Unknown")
+    # characters that could form links or HTML are stripped before names are compared
+    text = col.astype("string").fillna("Unknown").map(lambda v: clean(v)[:60] or None,
+                                                      na_action="ignore").astype("string")
     key = text.str.casefold()
     shown = text.groupby(key).agg(lambda names: names.value_counts().index[0])
     return key.map(shown).astype("string")
@@ -206,12 +208,18 @@ def adapt(raw: pd.DataFrame, mapping: dict, dayfirst: bool,
                      + ("(monthly data)." if monthly else "as you confirmed."))
     daily = not monthly and df["date"].dt.normalize().groupby(
         df["date"].dt.to_period("M")).nunique().median() >= 15
+    last = df["date"].max()
+    if not last.is_month_end:
+        df = df[df["date"] < last.normalize().replace(day=1)]
+        notes.append(f"Excluded {last:%B %Y}: data stops before month end. "
+                     "If the month is complete, confirm that and run again.")
+    if df["date"].dt.to_period("M").nunique() < 2:
+        raise DataError("Need at least two complete months")
+    if "cost" not in df:
+        notes.append("No cost column, so profit is not reported.")
     customers = None
     if buyers is not None:
-        newest = df["date"].max()  # leave out the same incomplete month as the analysis
-        rows = df if newest.is_month_end else df[
-            df["date"] < newest.normalize().replace(day=1)]
-        customers = segment_customers(rows["date"], buyers.loc[rows.index], rows["revenue"])
+        customers = segment_customers(df["date"], buyers.loc[df.index], df["revenue"])
         notes.append("Customer segments use this file only: 'new' means not seen earlier in it.")
     # one row per month, region and product keeps large files fast
     keys = [df["date"].dt.to_period("M").rename("month"), "region", "product"]

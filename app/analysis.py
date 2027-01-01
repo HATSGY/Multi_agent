@@ -3,8 +3,6 @@ import re
 
 import pandas as pd
 
-REQUIRED = ["date", "region", "product", "units", "revenue"]
-OPTIONAL = ["cost"]
 MAX_ROWS = 200_000
 MONEY = r"(?i)rs\.?|inr|[₹$€£\s]"
 
@@ -42,47 +40,6 @@ def to_number(col: pd.Series) -> pd.Series:
     else:
         text = text.str.replace(",", "", regex=False)
     return pd.to_numeric(text, errors="coerce")
-
-
-def prepare(raw: pd.DataFrame, mapping: dict[str, str],
-            dayfirst: bool = False) -> tuple[pd.DataFrame, list[str]]:
-    if len(raw) > MAX_ROWS:
-        raise DataError(f"File has more than {MAX_ROWS:,} rows")
-    missing = [c for c in REQUIRED if mapping.get(c) not in raw.columns]
-    if missing:
-        raise DataError(f"Map these columns: {', '.join(missing)}")
-    cols = {mapping[c]: c for c in REQUIRED + OPTIONAL if mapping.get(c) in raw.columns}
-    if len(cols) != len([c for c in REQUIRED + OPTIONAL if mapping.get(c) in raw.columns]):
-        raise DataError("Each field needs its own column")
-    df = raw[list(cols)].rename(columns=cols).copy()
-    notes = []
-    df["date"] = parse_dates(df["date"], dayfirst)
-    for c in ("units", "revenue", "cost"):
-        if c in df:
-            df[c] = to_number(df[c])
-    for c in ("region", "product"):
-        df[c] = df[c].map(lambda v: clean(str(v))[:60] or None, na_action="ignore")
-    before = len(df)
-    if "cost" in df and df["cost"].isna().any():
-        notes.append(f"{int(df['cost'].isna().sum())} rows have no cost; profit is not reported.")
-        df = df.drop(columns="cost")
-    df = df.dropna()
-    if before - len(df):
-        notes.append(f"Dropped {before - len(df)} rows with missing or invalid values.")
-    if df.duplicated().any():
-        notes.append(f"{int(df.duplicated().sum())} identical rows found and kept; check them.")
-    if df.empty:
-        raise DataError("No valid rows")
-    last = df["date"].max()
-    if not last.is_month_end:
-        df = df[df["date"] < last.normalize().replace(day=1)]
-        notes.append(f"Excluded {last:%B %Y}: data stops before month end. "
-                     "If the month is complete, confirm that and run again.")
-    if df["date"].dt.to_period("M").nunique() < 2:
-        raise DataError("Need at least two complete months")
-    if "cost" not in df:
-        notes.append("No cost column, so profit is not reported.")
-    return df, notes
 
 
 def parse_dates(col: pd.Series, dayfirst: bool) -> pd.Series:
